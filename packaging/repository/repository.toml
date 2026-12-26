@@ -1,0 +1,27 @@
+# SPDX-FileCopyrightText: 2026 Marek Cupak
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# Tidystick's signed package repository, as the package's own source of it needs it (docs/packaging.md, Repositories):
+# read by tools/repository_values.py for cmake/Packaging.cmake.
+site = "https://tidystick.marekcupak.com"
+# Apart from /packages/, where the site serves the released files of the version its download page offers.
+site_path = "/repository"
+# Of the key in packaging/sources/tidystick.asc.
+key_fingerprint = "5536 55B9 4AE4 4F4A 7020 8BC4 E42F 87EC 3DE4 5F07"
+
+# The releases served: the package family, and the suite (apt's codename, Fedora's release number).
+[releases.debian-13]
+family = "deb"
+suite = "trixie"
+
+[releases."ubuntu-26.04"]
+family = "deb"
+suite = "resolute"
+
+[releases.fedora-44]
+family = "rpm"
+suite = "44"
+
+[releases.arch]
+family = "arch"
+suite = "x86_64"

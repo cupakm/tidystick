@@ -1,0 +1,8 @@
+# SPDX-FileCopyrightText: 2026 Marek Cupak
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The build container of one release (tools/release_packages.py gives both arguments): BASE, the release's image, and
+# INSTALL, the command that adds its compiler, its Qt, the package tools and the linters.
+ARG BASE
+FROM ${BASE}
+ARG INSTALL
+RUN sh -ec "$INSTALL"

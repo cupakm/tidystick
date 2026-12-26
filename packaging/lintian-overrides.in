@@ -1,0 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Marek Cupak
+# SPDX-License-Identifier: GPL-3.0-or-later
+@TIDYSTICK_LINTIAN_FIRST_REVISION@
+# The package adds its signed repository as its own files, so updates come with the system's and a removal takes the
+# source along (docs/packaging.md, Repositories); the user installs it for that, from the site that serves both.
+tidystick: package-installs-apt-sources [etc/apt/sources.list.d/tidystick.sources]

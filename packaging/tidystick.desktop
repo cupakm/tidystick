@@ -1,0 +1,19 @@
+# SPDX-FileCopyrightText: 2026 Marek Cupak
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Desktop Entry]
+Type=Application
+Name=Tidystick
+GenericName=USB stick and SD card sorter
+GenericName[de]=Sortierung der Dateien auf USB-Stick und SD-Karte
+GenericName[sk]=Zoradenie súborov na USB kľúči a SD karte
+Comment=Put the files on your USB stick or SD card in order
+Comment[de]=Die Dateien auf dem USB-Stick oder der SD-Karte in Ordnung bringen
+Comment[sk]=Dajte súbory na USB kľúči alebo SD karte do poriadku
+Exec=tidystick
+Icon=tidystick
+Terminal=false
+StartupNotify=true
+Categories=Utility;FileTools;
+Keywords=USB;stick;SD;card;sort;order;music;audio;player;files;
+Keywords[de]=USB;Stick;SD;Karte;sortieren;Reihenfolge;Musik;Audio;Player;Dateien;
+Keywords[sk]=USB;kľúč;SD;karta;zoradiť;poradie;hudba;zvuk;audio;prehrávač;súbory;

@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: 2026 Marek Cupak
+# SPDX-License-Identifier: GPL-3.0-or-later
+blank_issues_enabled: false
+contact_links:
+  - name: Security fault
+    url: https://tidystick.marekcupak.com/contact/
+    about: Please report it by the website's contact form, not in a public issue.
+  - name: Manual
+    url: https://tidystick.marekcupak.com/manual/
+    about: How to order, copy, rename, convert and prepare.

@@ -1,0 +1,82 @@
+<!--
+SPDX-FileCopyrightText: 2026 Marek Cupak
+SPDX-License-Identifier: GPL-3.0-or-later
+-->
+<p>Was sich in jeder Version geändert hat, die neueste zuerst, mit dem Tag ihrer Veröffentlichung.</p>
+<h3>1.2.7 (2026-12-26)</h3>
+<ul>
+<li>Tidystick hat ein neues Symbol: Der Stick ist weiterhin orange, jetzt aus Metall, und der Pfeil und die Liste leuchten darin.</li>
+</ul>
+<h3>1.2.6 (2026-12-24)</h3>
+<ul>
+<li>Unter Debian hatten Seiten mit einer Warnung, etwa die, die erscheint, während der Dienst für Sticks und Karten angehalten ist, kein Bild. Jetzt haben sie eines.</li>
+<li>Hilfe &gt; Über Tidystick öffnet die Versionsgeschichte und die Lizenz jetzt in eigenen Fenstern. Die Versionsgeschichte steht nicht mehr im Handbuch.</li>
+</ul>
+<h3>1.2.5 (2026-12-24)</h3>
+<p>Diese Version behebt Fehler, von denen einige zum Verlust von Dateien führen konnten. Die ersten fünf sind die schwerwiegenden.</p>
+<ul>
+<li>Nach einem angehaltenen oder fehlgeschlagenen Schreiben konnte das nächste die letzte Kopie einer Datei oder eines Ordners löschen, oder eine Audiodatei, die erst noch umgewandelt werden sollte. Das geschah, wenn von zwei gleichen Dateien oder Ordnern eines zum Löschen markiert und das andere an seine Stelle umbenannt oder verschoben war, oder wenn neben der umzuwandelnden Datei eine ältere mit dem neuen Namen lag und ein Ordner darüber umbenannt oder verschoben wurde, oder wenn eine andere Datei mit demselben Datum für die umgewandelte Kopie gehalten wurde. Was bleiben soll, bleibt jetzt; kann Tidystick nicht feststellen, ob eine Datei die umgewandelte Kopie ist, bleiben beide auf dem Stick. Ordner, die ihre Namen tauschen oder weitergeben, werden nicht mehr verwechselt.</li>
+<li>Wurde der Stick oder die Karte beim Kopieren oder Löschen abgezogen, konnte das auch andere Dateien kosten, sofort oder beim nächsten Schreiben. Beim Kopieren und Löschen geschieht das nicht mehr. Lassen Sie den Stick trotzdem eingesteckt, bis das Schreiben beendet ist: Ein Abziehen kann Dateien beschädigen, und das Fenster warnt jetzt auch davor, während Dateien verschoben oder gelöscht werden.</li>
+<li>Eine Umwandlung, die abbrach, etwa an einer beschädigten Stelle der Datei, galt als gelungen, und das Original auf dem Stick wurde zugunsten einer Kopie gelöscht, der ein Teil des Klangs fehlte. Jede Kopie wird jetzt mit der Länge verglichen, die ihr Original angibt, eine Ogg-Datei aus mehreren Musikstücken Stück für Stück; fehlt dabei Klang, wird die Datei beim Schreiben ausgelassen und genannt, und das Original bleibt. Auch eine WAV-Kopie ab 4 GB, die Player womöglich nicht zu Ende spielen, wird nicht mehr erstellt.</li>
+<li>Eine Datei auf Ihrem Computer, die während des Kopierens kürzer wurde, kam abgeschnitten an, und die Datei, die sie auf dem Stick ersetzte, wurde gelöscht. Das Schreiben bricht jetzt ab und nennt die Datei, und die alte bleibt.</li>
+<li>In seltenen Fällen konnten „Für Player vorbereiten …“ und „Laufwerk umbenennen …“ einen anderen Stick oder eine andere Karte ändern als gewählt: wenn die Datenträger inzwischen getauscht wurden und das System es noch nicht bemerkt hatte oder sehr spät antwortete, oder, beim Vorbereiten, wenn das System zwei Sticks für einen Datenträger hielt. Jetzt ändern sie nur den gewählten Datenträger oder brechen ab, und zwei solche Sticks werden einzeln aufgeführt.</li>
+<li>Ein beschädigter Name oder Ordner auf einem Stick oder einer Karte wird jetzt als Schaden gemeldet, und „Für Player vorbereiten …“ wird angeboten. Ein Stick, den der Computer erst nach einem Neustart öffnen kann, wird nicht mehr als beschädigt bezeichnet.</li>
+<li>Startet das System seinen Dienst für Sticks und Karten (UDisks) neu, wie bei einem Update, bleiben die markierten Änderungen erhalten, solange der Stick eingesteckt bleibt; hatte der Dienst angehalten, kommt die Liste von selbst zurück.</li>
+<li>Umwandlungen: Auch Dateien, die ein unterbrochenes Schreiben noch nicht zurückgelegt hatte, werden umgewandelt; Titel und andere Tags von FLAC in Ogg-Dateien und von MP3-Dateien, die nur ein APE-Tag haben, bleiben erhalten; 24-Bit-Dateien, deren Tags die Bittiefe nicht nennen, werden nicht mehr zu 16 Bit. Hat der Computer zu wenig freien Platz für die umgewandelten Dateien oder lässt sich ihr Ordner nicht beschreiben, sagt das Schreiben es und ändert nichts auf dem Stick. Wird Tidystick gewaltsam beendet, endet jetzt auch das Umwandeln, das den Stick bisher belegt hielt.</li>
+<li>Nach einem angehaltenen oder fehlgeschlagenen Schreiben bleibt die Liste in mehr Fällen so, wie Sie sie wollten: Ein Ordner, der den Namen eines gelöschten bekommt, kommt nicht mehr als „Name (2)“ zurück, Audiodateien, die auf dem Weg in einen neuen Ordner umgewandelt werden, bleiben dort nicht mehr in beiden Formaten, und eine, die nicht umgewandelt werden konnte, behält ihren Platz und wird erneut versucht.</li>
+<li>Nach einem angehaltenen oder fehlgeschlagenen Schreiben behauptet Tidystick nicht mehr, alles sei geschrieben, es sei nichts geschrieben worden oder der Stick bleibe, wie er ist, wenn das nicht stimmt. Ein Fenster, das sich schließen sollte, bleibt offen, wenn sich der Stick nach dem Schreiben nicht lesen lässt, und ein gegen Ende des Schreibens geschlossenes nennt die Dateien, die sich nicht umwandeln ließen, trotzdem. Wird das Fenster geschlossen, während hinzugefügte Dateien angesehen werden, fragt Tidystick zuerst, und wenn hinzugefügte Dateien oder bestätigte Änderungen nicht mehr übernommen werden können, weil sich die Liste geändert hat, sagt es das.</li>
+<li>Das Fenster friert nicht mehr ein, während ein langsamer oder defekter Stick gelesen wird, und auch nicht sekundenlang, wenn in einem Ordner Tausende Dateien hinzugefügt oder umgewandelt werden. Nachdem ein anderes Programm den Stick geändert hat, steht kein Name mehr zweimal in einem Ordner, und eine Spalte bleibt so schmal, wie Sie sie machen.</li>
+<li>Unter Arch Linux bleibt eine in pacman.conf abgeschaltete Paketquelle von Tidystick bei Updates abgeschaltet, und eine von Ihnen geänderte bleibt nach dem Entfernen von Tidystick nicht mehr aktiv. Bei voller Festplatte bleibt keine halb geschriebene pacman.conf mehr zurück, und eine pacman.conf, die ein Link ist, bleibt einer.</li>
+<li>Dieses Handbuch sagte, an den kopierten Details lasse sich ein Stick nicht erkennen. Sie lassen nur die Seriennummer weg; der Abschnitt „Datenschutz“ nennt jetzt, was sie weiterhin enthalten.</li>
+</ul>
+<h3>1.2.4 (2026-12-06)</h3>
+<ul>
+<li>Hilfe > Handbuch öffnet dieses Handbuch auf der Tidystick-Website in Ihrem Browser, mit Bildern des Fensters; es liest sich gut von einem Fenster in Telefongröße bis zu einem großen Bildschirm, hell oder dunkel, wie Ihr Browser eingestellt ist. Das Programm enthält keine eigene Kopie mehr.</li>
+<li>Das Paket des Programms fügt die signierte Paketquelle von Tidystick selbst hinzu, sodass Updates mit denen des Systems kommen; das eigene Einrichtungspaket ist nicht mehr nötig, und ein installiertes wird beim Update ersetzt.</li>
+</ul>
+<h3>1.2.3 (2026-12-05)</h3>
+<ul>
+<li>Der Abschnitt „Datenschutz“ nennt das Einrichtungspaket von der Webseite, das die signierte Paketquelle von Tidystick hinzufügt; das Paket des Programms fügt keine hinzu.</li>
+</ul>
+<h3>1.2.2 (2026-12-04)</h3>
+<ul>
+<li>Das Programm und dieses Handbuch sprechen von Audiodateien, da eine Datei gesprochenes Wort ebenso wie Musik enthalten kann: die Frage, die Meldungen, die Tooltips und die Einstellungen der Umwandlung, der Tooltip von „Nach Titelnummer“ und hier der Abschnitt „Audiodateien umwandeln“.</li>
+<li>Das Handbuch hat diese Versionsgeschichte.</li>
+</ul>
+<h3>1.2.0 (2026-12-03)</h3>
+<ul>
+<li>Audiodateien lassen sich in MP3, AAC (.m4a), Ogg Vorbis, FLAC, WAV oder ALAC (.m4a) umwandeln: die Schaltfläche Umwandeln in der Werkzeugleiste und Bearbeiten, Umwandeln. Eine Umwandlung wird in der Liste markiert und bei „Schreiben“ ausgeführt: Eine Datei, die Sie von Ihrem Computer hinzufügen, wird auf dem Weg zum Stick umgewandelt, eine Datei auf dem Stick wird durch ihre umgewandelte Kopie ersetzt, sobald die Kopie ganz dort ist. Zum Umwandeln braucht es das Programm ffmpeg; ohne es sind die Befehle ausgegraut, und das Menü nennt das Paket.</li>
+<li>„Umwandlungseinstellungen …“ legt für jedes Format die Bitrate oder Qualität, eine konstante oder variable Bitrate für MP3, die Kompression von FLAC, die Bittiefe und die Abtastrate fest. Eine Einstellung senkt nur, und die Einstellungen bleiben für den nächsten Start erhalten.</li>
+<li>Die Frage vor dem Schreiben sagt, wie viele Dateien umgewandelt und wie viele auf dem Stick ersetzt werden und ob manche von einem verlustbehafteten Format in ein anderes gehen; ihre Details nennen die ersetzten Dateien. Dateien, die keine Audiodateien sind, Dateien, die schon im gewählten Format sind, und Dateien, deren neuer Name vergeben ist, werden nicht umgewandelt, und eine Meldung sagt das; eine Datei, die ffmpeg nicht umwandeln kann, wird beim Schreiben ausgelassen und danach genannt.</li>
+<li>Zwei neue Spalten: Format (MP3, FLAC und dergleichen, wie der Inhalt der Datei es verrät; bei einer Umwandlung beide Formate, etwa „FLAC → MP3“) und Größe (bei einem Ordner, was er nach dem Schreiben der Änderungen enthält).</li>
+<li>Die Tooltips von „Rückgängig“ und „Wiederherstellen“ nennen den Schritt, etwa „Rückgängig: Umbenennen“.</li>
+<li>Das Handbuch hat die Abschnitte Sprache und Datenschutz; Hilfe > Über Tidystick sagt, dass es offline arbeitet, keine Daten sammelt und nichts irgendwohin sendet.</li>
+</ul>
+<h3>1.0.1 (2026-12-02)</h3>
+<ul>
+<li>Das Handbuch ist auf Englisch, Slowakisch und Deutsch kürzer, ohne dass eine Tatsache fehlt, und dort berichtigt, wo es vom Programm abwich.</li>
+</ul>
+<h3>1.0.0 (2026-12-02)</h3>
+<p>Die erste öffentliche Version, mit Paketen für Debian 13, Ubuntu 26.04, Fedora 44 und Arch Linux und dem Quellcode auf der Website. Seit 0.1.0:</p>
+<ul>
+<li>„Schreiben und auswerfen“ sind jetzt zwei Befehle: „Schreiben“ schreibt und lässt den Stick eingesteckt, „Auswerfen“ macht ihn bereit zum sicheren Entfernen.</li>
+<li>Alle Schaltflächen des Fensters sind in einer Werkzeugleiste über der Liste, mit eigenen Symbolen; Wörter und Tasten stehen in ihren Tooltips. Das Kontextmenü der Liste ist weg: Seine Befehle sind in der Werkzeugleiste und im Menü Bearbeiten.</li>
+<li>Eine gewählte Audiodatei spielt die Leiste unten im Fenster ab: Abspielen und Pause, Zurückspulen, die Position, die Lautstärke und Stummschalten. Die Wiedergabe pausiert, wenn das Fenster den Fokus verliert; die Lautstärke bleibt für den nächsten Start erhalten.</li>
+<li>Hilfe > Handbuch (F1) öffnet dieses Handbuch im Programm, offline; Hilfe > Website öffnet dasselbe Handbuch auf der Website, und Hilfe > Über Tidystick verlinkt die Website.</li>
+<li>Die Spalten lassen sich verschieben und in der Breite ändern und bleiben für den nächsten Start erhalten; „Spalten zurücksetzen“ im Kontextmenü eines Spaltenkopfs stellt die Breiten her, die der Inhalt verlangt. Die Spalte Änderung steht vorn, und jede Art von Änderung hat ihr eigenes Wort, Symbol und ihre eigene Farbe.</li>
+<li>Schließen Sie das Fenster während des Schreibens, fragt Tidystick, ob es das Schreiben anhalten soll; nach einem angehaltenen oder fehlgeschlagenen Schreiben bleibt das Fenster offen und sagt, was geschehen ist. Während des Schreibens sagt das Fenster, wann der Stick nicht abgezogen werden darf.</li>
+<li>„Für Player vorbereiten …“ verlangt statt des Namens des Laufwerks das Wort TIDYSTICK, wenn dieser Name Buchstaben hat, die einer Tastatur fehlen können.</li>
+<li>In „Laufwerk umbenennen …“ bricht die Eingabetaste ab, bis Sie den Namen ändern.</li>
+<li>Mehr Fälle werden in einfachen Worten gesagt: ein Stick, von dem das System selbst einen Teil benutzt, ein Stick, der nach einem Fehler nur noch gelesen werden kann, zu viele Dateien im obersten Ordner, um ihre Reihenfolge zu setzen, eine Datei mit einem Namen, den Tidystick selbst braucht, Verknüpfungen zu einem Ordner (sie kommen nicht in die Liste) und ein anderes Programm, das den Stick während des Schreibens ändert.</li>
+<li>Korrekturen aus einer Prüfung des ganzen Programms, darunter ein Fenster, das hängen blieb, nachdem ein Schreiben wegen einer Datei, die einen Computer startet, abgelehnt wurde.</li>
+</ul>
+<h3>0.1.0 (2026-11-26)</h3>
+<p>Die ersten Pakete, zum Ausprobieren.</p>
+<ul>
+<li>Die Liste zeigt den obersten Ordner des Sticks oder der Karte in der Reihenfolge, der ein Player folgt, mit Titeln, Titelnummern und Längen aus den Tags der Audiodateien.</li>
+<li>Dateien und Ordner kommen durch Hineinziehen oder mit „Dateien hinzufügen …“ und „Ordner hinzufügen …“ dazu; in Reihenfolge kommen sie durch Ziehen, „Nach oben“ und „Nach unten“ oder durch Sortieren nach Namen, Titelnummer oder Datum; „Rückgängig“ und „Wiederherstellen“ nehmen Schritte zurück und wiederholen sie.</li>
+<li>„Löschen“, „Umbenennen“, „Papierkorb leeren“ und Bearbeiten, Nummern markieren Änderungen in der Liste, und „Schreiben und auswerfen“ schreibt sie.</li>
+<li>„Für Player vorbereiten …“ löscht einen Stick oder eine Karte und bereitet sie für einen Player vor, mit einem neuen Namen und unter „Erweitert“ mit exFAT für Dateien über 4 GB; „Laufwerk umbenennen …“ benennt ein Laufwerk mit FAT oder exFAT um, ohne es zu löschen; „Details zu Stick oder Karte …“ zeigt seine Partitionen, Dateisysteme und was darauf ist.</li>
+<li>Ein Stick, von dem ein Computer startet, bleibt, wie er ist, auf eine Kamera- oder Handykarte wird erst nach einer Warnung geschrieben, und eine externe Festplatte zeigt sich nur mit „Externe Festplatten anzeigen“.</li>
+<li>Englisch, Slowakisch und Deutsch.</li>
+</ul>

@@ -1,0 +1,49 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": { "major": 3, "minor": 25, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "release",
+      "hidden": true,
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "BUILD_TESTING": "OFF",
+        "CMAKE_POSITION_INDEPENDENT_CODE": "ON",
+        "CMAKE_CXX_FLAGS": "-U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=3 -fstack-protector-strong -fstack-clash-protection",
+        "CMAKE_EXE_LINKER_FLAGS": "-pie -Wl,-z,relro,-z,now,--as-needed"
+      }
+    },
+    {
+      "name": "package",
+      "displayName": "Release build for the .deb",
+      "inherits": "release",
+      "binaryDir": "${sourceDir}/build/package",
+      "cacheVariables": { "TIDYSTICK_PACKAGE": "ON" }
+    },
+    {
+      "name": "rpm",
+      "displayName": "Release build for the .rpm",
+      "inherits": "release",
+      "binaryDir": "${sourceDir}/build/rpm",
+      "cacheVariables": { "TIDYSTICK_PACKAGE": "ON", "TIDYSTICK_PACKAGE_FORMAT": "RPM" }
+    },
+    {
+      "name": "arch",
+      "displayName": "Release build for the Arch package",
+      "inherits": "release",
+      "binaryDir": "${sourceDir}/build/arch",
+      "cacheVariables": {
+        "CMAKE_INSTALL_PREFIX": "/usr", "TIDYSTICK_PACKAGE": "ON", "TIDYSTICK_PACKAGE_FORMAT": "ARCH"
+      }
+    }
+  ],
+  "buildPresets": [
+    { "name": "package", "configurePreset": "package" },
+    { "name": "rpm", "configurePreset": "rpm" },
+    { "name": "arch", "configurePreset": "arch" }
+  ],
+  "packagePresets": [
+    { "name": "package", "configurePreset": "package", "packageDirectory": "${sourceDir}/build/package/out" },
+    { "name": "rpm", "configurePreset": "rpm", "packageDirectory": "${sourceDir}/build/rpm/out" }
+  ]
+}

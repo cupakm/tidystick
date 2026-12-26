@@ -1,0 +1,82 @@
+<!--
+SPDX-FileCopyrightText: 2026 Marek Cupak
+SPDX-License-Identifier: GPL-3.0-or-later
+-->
+<p>Čo sa v ktorom vydaní zmenilo, od najnovšieho, s dňom vydania.</p>
+<h3>1.2.7 (2026-12-26)</h3>
+<ul>
+<li>Tidystick má novú ikonu: kľúč je stále oranžový, teraz z kovu, a šípka so zoznamom v ňom svietia.</li>
+</ul>
+<h3>1.2.6 (2026-12-24)</h3>
+<ul>
+<li>V Debiane nemali stránky s upozornením, napríklad tá, ktorá sa ukáže, kým je služba pre kľúče a karty zastavená, žiadny obrázok. Teraz ho majú.</li>
+<li>Pomocník &gt; O programe Tidystick teraz otvára históriu verzií a licenciu vo vlastných oknách. História verzií už nie je súčasťou príručky.</li>
+</ul>
+<h3>1.2.5 (2026-12-24)</h3>
+<p>Toto vydanie opravuje chyby, z ktorých niektoré mohli spôsobiť stratu súborov. Závažných je prvých päť.</p>
+<ul>
+<li>Po zastavenom alebo neúspešnom zápise mohol ďalší zápis zmazať poslednú kópiu súboru alebo priečinka, prípadne zvukový súbor, ktorý sa ešte len mal previesť. Stávalo sa to, keď bol jeden z dvoch rovnakých súborov alebo priečinkov označený na zmazanie a druhý premenovaný alebo presunutý na jeho miesto, alebo keď vedľa prevádzaného súboru ležal starší s novým názvom a priečinok nad nimi sa premenoval alebo presunul, alebo keď sa za prevedenú kópiu považoval iný súbor s rovnakým dátumom. Čo má zostať, teraz zostane; keď Tidystick nevie, či je súbor prevedenou kópiou, zostanú na kľúči oba. Priečinky, ktoré si názvy vymenia alebo posunú, sa už nezamieňajú.</li>
+<li>Vytiahnutie kľúča alebo karty počas kopírovania alebo mazania mohlo pripraviť aj o iné súbory, hneď alebo pri ďalšom zápise. Kopírovanie ani mazanie to už nespôsobia. Aj tak nechajte kľúč zapojený, kým sa zápis neskončí: vytiahnutie môže poškodiť súbory a okno teraz hovorí, že kľúč ešte nemáte vyťahovať, aj pri presúvaní a mazaní súborov.</li>
+<li>Prevod, ktorý sa prerušil, napríklad na poškodenom mieste súboru, sa považoval za hotový a originál na kľúči sa zmazal v prospech kópie, ktorej chýbala časť zvuku. Každá kópia sa teraz porovná s dĺžkou, ktorú udáva originál, a súbory Ogg z viacerých skladieb po skladbách; keď sa zistí, že zvuk chýba, súbor sa zo zápisu vynechá a vymenuje a originál zostane. Nevytvorí sa už ani kópia WAV so 4 GB a viac, ktorú prehrávače nemusia dohrať do konca.</li>
+<li>Súbor vo vašom počítači, ktorý sa počas kopírovania skrátil, prišiel na kľúč neúplný a súbor, ktorý tam nahrádzal, sa zmazal. Zápis sa teraz zastaví a uvedie názov súboru; starý súbor zostane.</li>
+<li>V zriedkavých prípadoch mohli „Pripraviť pre prehrávač…“ a „Premenovať jednotku…“ zmeniť iný kľúč alebo kartu než tú vybranú: keď sa jednotky medzitým vymenili a systém si to ešte nevšimol alebo odpovedal veľmi neskoro, alebo pri príprave, keď systém považoval dva kľúče za jednu jednotku. Teraz zmenia vybranú jednotku, alebo sa zastavia, a dva takéto kľúče sa ukážu každý zvlášť.</li>
+<li>Poškodený názov alebo priečinok na kľúči či karte sa teraz ohlási ako poškodenie a ponúkne sa „Pripraviť pre prehrávač…“. Kľúč, ktorý počítač dokáže otvoriť až po reštarte, sa už neoznačuje za poškodený.</li>
+<li>Keď systém znova spustí svoju službu pre kľúče a karty (UDisks), napríklad pri aktualizácii, označené zmeny sa zachovajú, ak kľúč zostane zapojený; keď sa tá služba zastavila, zoznam sa vráti sám.</li>
+<li>Prevody: prevedú sa aj súbory, ktoré prerušený zápis ešte nevrátil na miesto; názvy a ďalšie tagy súborov FLAC v Ogg a súborov MP3, ktoré majú len tag APE, sa zachovajú; 24-bitové súbory, ktorých tagy neuvádzajú bitovú hĺbku, sa už nezmenia na 16-bitové. Keď má počítač primálo voľného miesta na prevedené súbory alebo sa do ich priečinka nedá zapisovať, zápis to povie a na kľúči nič nezmení. Keď Tidystick násilne ukončíte, skončí sa aj prevod, ktorý predtým nechával kľúč obsadený.</li>
+<li>Po zastavenom alebo neúspešnom zápise zoznam vo viacerých prípadoch zostane taký, ako ste chceli: priečinok, ktorý má dostať názov zmazaného, sa už nevráti ako „názov (2)“, zvukové súbory prevedené cestou do nového priečinka v ňom už nezostanú v oboch formátoch a súbor, ktorý sa nepodarilo previesť, si drží svoje miesto a skúsi sa znova.</li>
+<li>Po zastavenom alebo neúspešnom zápise Tidystick už netvrdí, že je na kľúči alebo karte všetko zapísané, že sa nič nezapísalo ani že kľúč zostal, aký bol, keď to tak nie je. Okno, ktoré sa malo zavrieť, zostane otvorené, ak sa kľúč po zápise nedá prečítať, a okno zatvorené ku koncu zápisu aj tak vymenuje súbory, ktoré sa nedali previesť. Keď okno zatvoríte, kým sa prezerajú pridané súbory, najprv sa opýta, a keď sa pridané súbory alebo potvrdené zmeny už nedajú použiť, lebo sa zoznam zmenil, Tidystick to povie.</li>
+<li>Okno už nezamrzne, kým sa číta pomalý alebo chybný kľúč, ani na niekoľko sekúnd, keď sa v jednom priečinku pridávajú alebo prevádzajú tisíce súborov. Keď kľúč zmení iný program, žiadny názov už potom nie je v priečinku dvakrát a stĺpec zostane taký úzky, ako ho nastavíte.</li>
+<li>V Arch Linuxe zostane úložisko Tidystick, ktoré ste v pacman.conf vypli, pri aktualizáciách vypnuté a to, ktoré ste upravili, už po odstránení Tidysticku nezostane aktívne. Plný disk už nenechá pacman.conf zapísaný len spolovice a pacman.conf, ktorý je odkazom, ním zostane.</li>
+<li>Táto príručka tvrdila, že podľa skopírovaných podrobností sa kľúč nedá rozpoznať. Vynechávajú len sériové číslo; oddiel Súkromie teraz uvádza, čo stále obsahujú.</li>
+</ul>
+<h3>1.2.4 (2026-12-06)</h3>
+<ul>
+<li>Pomocník > Príručka otvorí túto príručku na webovej stránke Tidysticku vo vašom prehliadači, s obrázkami okna; dobre sa číta v okne veľkosti telefónu aj na veľkej obrazovke, svetlá alebo tmavá podľa nastavenia prehliadača. Program už neobsahuje vlastnú kópiu.</li>
+<li>Balík programu sám pridá podpísané úložisko Tidystick, takže aktualizácie prichádzajú so systémovými; samostatný balík úložiska už netreba a nainštalovaný sa pri aktualizácii nahradí.</li>
+</ul>
+<h3>1.2.3 (2026-12-05)</h3>
+<ul>
+<li>Oddiel Súkromie uvádza balík úložiska z webovej stránky, ktorý pridá podpísané úložisko Tidystick; balík programu žiadne nepridá.</li>
+</ul>
+<h3>1.2.2 (2026-12-04)</h3>
+<ul>
+<li>Program a táto príručka hovoria o zvukových súboroch, keďže súbor môže obsahovať hovorené slovo rovnako ako hudbu: otázka, oznámenia, bublinové nápovedy a nastavenia prevodu, zoradenie „Podľa čísla stopy“ (predtým „Podľa čísla skladby“) a tu oddiel „Prevod zvukových súborov“.</li>
+<li>Príručka má túto históriu verzií.</li>
+</ul>
+<h3>1.2.0 (2026-12-03)</h3>
+<ul>
+<li>Zvukové súbory sa dajú previesť do MP3, AAC (.m4a), Ogg Vorbis, FLAC, WAV alebo ALAC (.m4a): tlačidlo Previesť na paneli nástrojov a Úpravy, Previesť. Prevod sa v zozname označí a vykoná pri „Zapísať“: súbor pridaný z počítača sa prevedie cestou na kľúč, súbor na kľúči nahradí jeho prevedená kópia, až keď je na kľúči celá. Prevod potrebuje program ffmpeg; bez neho sú príkazy sivé a ponuka uvedie balík.</li>
+<li>„Nastavenia prevodu…“ nastavia pre každý formát dátový tok alebo kvalitu, stály alebo premenlivý dátový tok pre MP3, kompresiu FLAC, bitovú hĺbku a vzorkovaciu frekvenciu. Nastavenie iba znižuje a nastavenia sa pamätajú aj nabudúce.</li>
+<li>Otázka pred zápisom povie, koľko súborov sa prevedie a koľko sa ich na kľúči nahradí, a či niektoré idú z jedného stratového formátu do druhého; jej podrobnosti vymenujú nahradené súbory. Súbory, ktoré nie sú zvukové, súbory, ktoré už vo zvolenom formáte sú, a súbory, ktorých nový názov je obsadený, sa neprevedú a oznámenie to povie; súbor, ktorý ffmpeg nevie previesť, sa zo zápisu vynechá a po ňom sa vymenuje.</li>
+<li>Dva nové stĺpce: Formát (MP3, FLAC a podobne, ako ho prezradí obsah súboru; pri prevode oba formáty, napríklad „FLAC → MP3“) a Veľkosť (pri priečinku to, čo bude obsahovať po zapísaní zmien).</li>
+<li>Bublinové nápovedy „Späť“ a „Znova“ uvedú krok, napríklad „Späť: Premenovať“.</li>
+<li>Príručka má oddiely Jazyk a Súkromie; Pomocník > O programe Tidystick povie, že pracuje offline, nezbiera nijaké údaje a nič nikam neposiela.</li>
+</ul>
+<h3>1.0.1 (2026-12-02)</h3>
+<ul>
+<li>Príručka je kratšia v angličtine, slovenčine aj nemčine, bez vynechaného faktu, a opravená tam, kde sa od programu líšila.</li>
+</ul>
+<h3>1.0.0 (2026-12-02)</h3>
+<p>Prvé verejné vydanie, s balíkmi pre Debian 13, Ubuntu 26.04, Fedoru 44 a Arch Linux a so zdrojovým kódom na webovej stránke. Od 0.1.0:</p>
+<ul>
+<li>„Zapísať a vysunúť“ sú teraz dva príkazy: „Zapísať“ zapíše a kľúč nechá zapojený, „Vysunúť“ ho pripraví na bezpečné vytiahnutie.</li>
+<li>Všetky tlačidlá okna sú na jednom paneli nástrojov nad zoznamom, s vlastnými ikonami; slová a klávesy sú v ich bublinových nápovedách. Ponuka zoznamu na pravom tlačidle myši zmizla: jej príkazy sú na paneli nástrojov a v ponuke Úpravy.</li>
+<li>Vybraný zvukový súbor sa prehrá v lište dole v okne: Prehrať a Pozastaviť, Na začiatok, poloha, hlasitosť a Vypnúť zvuk. Prehrávanie sa pozastaví, keď okno stratí fokus; hlasitosť sa pamätá aj nabudúce.</li>
+<li>Pomocník > Príručka (F1) otvorí túto príručku v programe, offline; Pomocník > Webová stránka otvorí tú istú príručku na webovej stránke a Pomocník > O programe Tidystick na ňu odkazuje.</li>
+<li>Stĺpce sa dajú presúvať a meniť ich šírku a pamätajú sa aj nabudúce; „Obnoviť stĺpce“ v ponuke hlavičky stĺpca na pravom tlačidle myši vráti šírky, aké obsah vyžaduje. Stĺpec Zmena je prvý a každý druh zmeny má vlastné slovo, ikonu a farbu.</li>
+<li>Zavretie okna počas zápisu sa opýta, či zápis zastaviť; po zastavenom alebo neúspešnom zápise okno zostane otvorené a povie, čo sa stalo. Počas zápisu okno povie, kedy kľúč ešte nevyťahovať.</li>
+<li>„Pripraviť pre prehrávač…“ chce namiesto mena jednotky napísať slovo TIDYSTICK, keď má meno písmená, ktoré klávesnici môžu chýbať.</li>
+<li>V „Premenovať jednotku…“ kláves Enter zruší, kým meno nezmeníte.</li>
+<li>Viac prípadov sa povie jednoduchými slovami: kľúč, ktorého časť používa sám systém, kľúč, ktorý sa po chybe dá iba čítať, priveľa súborov vo vrchnom priečinku na zmenu poradia, súbor s menom, ktoré Tidystick potrebuje pre seba, odkazy na priečinok (do zoznamu sa nepridajú) a iný program, ktorý počas zápisu zmení obsah kľúča.</li>
+<li>Opravy z kontroly celého programu, medzi nimi okno, ktoré zamrzlo, keď bol zápis odmietnutý pre súbor, ktorý spúšťa počítač.</li>
+</ul>
+<h3>0.1.0 (2026-11-26)</h3>
+<p>Prvé balíky, na vyskúšanie.</p>
+<ul>
+<li>Zoznam ukazuje vrchný priečinok kľúča alebo karty v poradí, ktorým sa riadi prehrávač, s názvami, číslami stôp a dĺžkami prečítanými z tagov zvukových súborov.</li>
+<li>Súbory a priečinky sa pridajú potiahnutím alebo cez „Pridať súbory…“ a „Pridať priečinok…“; zoradia sa potiahnutím, cez „Posunúť nahor“ a „Posunúť nadol“ alebo podľa názvu, čísla stopy či dátumu; „Späť“ a „Znova“ kroky vrátia a zopakujú.</li>
+<li>„Zmazať“, „Premenovať“, „Vyprázdniť kôš“ a Úpravy, Čísla označia zmeny v zozname a „Zapísať a vysunúť“ ich zapíše.</li>
+<li>„Pripraviť pre prehrávač…“ vymaže kľúč alebo kartu a pripraví ju pre prehrávač, s novým menom a pod „Ďalšie možnosti“ s exFAT pre súbory nad 4 GB; „Premenovať jednotku…“ premenuje jednotku s FAT alebo exFAT bez mazania; „Podrobnosti o kľúči alebo karte…“ ukážu jej oddiely, súborové systémy a čo je na nej.</li>
+<li>Kľúč, z ktorého sa spúšťa počítač, zostane bez zmeny, na kartu z fotoaparátu alebo telefónu sa zapíše až po varovaní a externý pevný disk sa ukáže len so „Zobraziť externé disky“.</li>
+<li>Angličtina, slovenčina a nemčina.</li>
+</ul>

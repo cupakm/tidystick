@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+SPDX-FileCopyrightText: 2026 Marek Cupak
+SPDX-License-Identifier: CC0-1.0
+-->
+<component type="desktop-application">
+  <id>com.marekcupak.tidystick</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Tidystick</name>
+  <summary>Put the files on your USB stick or SD card in order</summary>
+  <summary xml:lang="de">Die Dateien auf dem USB-Stick oder der SD-Karte in Ordnung bringen</summary>
+  <summary xml:lang="sk">Dajte súbory na USB kľúči alebo SD karte do poriadku</summary>
+  <developer id="com.marekcupak">
+    <name>Marek Cupak</name>
+  </developer>
+  <description>
+    <p>Many car radios, players and cameras play the files of a USB stick or SD card in the order they were
+      copied, not by name. Tidystick copies files onto the stick or card and sets their order, by name, track number or
+      date, or by dragging, so that a player follows it.</p>
+    <p>It works on the stick or card as it is plugged in, with no administrator rights, and never changes a stick that starts a
+      computer, unless you prepare it and type its name. It can also prepare a stick or card for a player, which erases it,
+      after a question.</p>
+    <p>Entries can also be renamed and deleted, the trash emptied, numbers put before the names and the drive renamed;
+      audio files are previewed in the bar at the bottom of the window, and the details of the stick or card open in their
+      own window. With the program ffmpeg, audio files are converted to MP3, AAC, Ogg Vorbis, FLAC, WAV or ALAC.
+      Help > Manual opens the manual.</p>
+    <p xml:lang="de">Viele Autoradios, Player und Kameras spielen die Dateien eines USB-Sticks oder einer SD-Karte in der
+      Reihenfolge ab, in der sie kopiert wurden, nicht nach Namen. Tidystick kopiert Dateien auf den Stick oder die Karte und
+      legt ihre Reihenfolge fest, nach Name, Titelnummer oder Datum oder durch Ziehen, damit ein Player ihr folgt.</p>
+    <p xml:lang="de">Es arbeitet mit dem Stick oder der Karte, wie sie eingesteckt sind, ohne Administratorrechte, und ändert
+      einen Stick, von dem ein Computer startet, erst, wenn Sie ihn vorbereiten und seinen Namen eingeben. Nach einer
+      Rückfrage kann es einen Stick oder eine Karte auch für einen Player vorbereiten, wobei alles darauf gelöscht wird.</p>
+    <p xml:lang="de">In der Liste lassen sich Einträge auch umbenennen und löschen, der Papierkorb leeren, Nummern vor die
+      Namen setzen und das Laufwerk umbenennen; Audiodateien spielt die Leiste unten im Fenster ab, und die Details zu
+      Stick oder Karte öffnen ein eigenes Fenster. Mit dem Programm ffmpeg lassen sich Audiodateien in MP3, AAC, Ogg Vorbis,
+      FLAC, WAV oder ALAC umwandeln. Hilfe > Handbuch öffnet das Handbuch.</p>
+    <p xml:lang="sk">Mnohé autorádiá, prehrávače a fotoaparáty prehrávajú súbory z USB kľúča alebo SD karty v poradí, v akom boli
+      skopírované, nie podľa mena. Tidystick skopíruje súbory na kľúč alebo kartu a nastaví ich poradie podľa mena,
+      čísla stopy či dátumu, alebo ťahaním, aby ho prehrávač dodržal.</p>
+    <p xml:lang="sk">Pracuje s kľúčom alebo kartou tak, ako sú zasunuté, bez práv správcu a kľúč, z ktorého sa spúšťa počítač, mení
+      až vtedy, keď ho pripravíte a zadáte jeho názov. Po otázke vie kľúč alebo kartu aj pripraviť pre prehrávač, čím sa
+      vymaže.</p>
+    <p xml:lang="sk">V zozname možno položky aj premenovať a zmazať, vyprázdniť kôš, dať pred názvy čísla a premenovať
+      jednotku; zvukové súbory prehráva lišta dole v okne a podrobnosti o kľúči alebo karte sa otvoria vo vlastnom okne.
+      S programom ffmpeg sa dajú zvukové súbory previesť do MP3, AAC, Ogg Vorbis, FLAC, WAV alebo ALAC.
+      Pomocník > Príručka otvorí príručku.</p>
+  </description>
+  <launchable type="desktop-id">tidystick.desktop</launchable>
+  <url type="homepage">@TIDYSTICK_HOMEPAGE_URL@</url>
+  <provides>
+    <binary>tidystick</binary>
+  </provides>
+  <categories>
+    <category>Utility</category>
+    <category>FileTools</category>
+  </categories>
+  <keywords>
+    <keyword>USB</keyword>
+    <keyword>SD card</keyword>
+    <keyword>sort</keyword>
+    <keyword>order</keyword>
+    <keyword xml:lang="de">Stick</keyword>
+    <keyword xml:lang="de">Karte</keyword>
+    <keyword xml:lang="de">Reihenfolge</keyword>
+    <keyword xml:lang="sk">kľúč</keyword>
+    <keyword xml:lang="sk">karta</keyword>
+    <keyword xml:lang="sk">poradie</keyword>
+  </keywords>
+  <content_rating type="oars-1.1"/>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <releases>
+    <release version="@PROJECT_VERSION@" date="@TIDYSTICK_RELEASE_DATE@">
+      <description>
+@TIDYSTICK_NOTES_METAINFO@
+      </description>
+    </release>
+  </releases>
+</component>

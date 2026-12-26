@@ -1,0 +1,338 @@
+// SPDX-FileCopyrightText: 2026 Marek Cupak
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "copy_folders.h"
+
+#include "error.h"
+#include "open_file.h"
+#include "pull_safe.h"
+#include "set_order.h"
+
+#include <algorithm>
+#include <array>
+#include <cerrno>
+#include <cstddef>
+#include <iterator>
+#include <optional>
+#include <span>
+#include <ranges>
+#include <string>
+#include <system_error>
+#include <utility>
+
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+namespace tidystick {
+namespace {
+
+namespace fs = std::filesystem;
+
+// The mark's time tells whether a rescue folder is whole: 2000-01-01 or 2020-01-01, and which it is by 2010-01-01, as FAT
+// keeps local times and may be read in another time zone.
+constexpr std::int64_t time_of_not_whole = 946684800;
+constexpr std::int64_t time_of_whole = 1577836800;
+constexpr std::int64_t time_between = 1262304000;
+constexpr std::size_t compared_at_once = std::size_t{1} << 20U;
+
+std::optional<struct stat> status_at(const fs::path& path) {
+    struct stat status{};
+    return lstat(path.c_str(), &status) == 0 ? std::optional(status) : std::nullopt;
+}
+
+std::optional<struct stat> status_of_file(const fs::path& path) {
+    const auto status = status_at(path);
+    return status && S_ISREG(status->st_mode) ? status : std::nullopt;
+}
+
+bool is_folder(const fs::path& path) {
+    const auto status = status_at(path);
+    return status && S_ISDIR(status->st_mode);
+}
+
+bool is_mark(const fs::path& path) {
+    const auto status = status_of_file(path);
+    return status && status->st_size == 0;
+}
+
+void set_time(const fs::path& mark, std::int64_t time) {
+    const std::array<timespec, 2> times{timespec{.tv_sec = time, .tv_nsec = 0}, timespec{.tv_sec = time, .tv_nsec = 0}};
+    if (utimensat(AT_FDCWD, mark.c_str(), times.data(), 0) != 0) {
+        throw last_error("set time");
+    }
+}
+
+// Of a folder that is not whole.
+void make_mark(const fs::path& path) {
+    OpenFile mark(path, O_WRONLY | O_CREAT | O_EXCL);
+    if (!mark.is_open()) {
+        throw last_error("create");
+    }
+    mark.close_checked();
+    set_time(path, time_of_not_whole);
+}
+
+// Once a mark's time has changed, this writes the mark's sector of its folder first and waits for it, then the rest: what
+// happened to a file beside it is in the same sector.
+void sync(const fs::path& path) {
+    const OpenFile file(path, O_RDONLY);
+    if (!file.is_open() || fsync(file.get()) != 0) {
+        throw last_error("write back");
+    }
+}
+
+// Folders before what is in them.
+std::vector<fs::directory_entry> all_in(const fs::path& folder) {
+    return {fs::recursive_directory_iterator(folder), fs::recursive_directory_iterator()};
+}
+
+// Removes it with all in it, the mark after the rest. On exFAT a pull amid the writing of a name can leave a part of it
+// that no listing shows and no call removes, and the folder with it: it stays with its mark, to be used again.
+void remove_ours(const fs::path& folder) {
+    const fs::path mark = folder / folder_mark;
+    Removals removals;
+    bool all = true;
+    for (const fs::directory_entry& entry : all_in(folder) | std::views::reverse) {
+        if (entry.path() == mark) {
+            continue;
+        }
+        try {
+            removals.remove(entry.path(), entry.is_directory());
+        } catch (const std::system_error& error) {
+            if (error.code() != std::errc::directory_not_empty) {
+                throw;
+            }
+            all = false;
+        }
+    }
+    if (!all) {
+        return;
+    }
+    removals.write_back();
+    try {
+        if (status_at(mark)) {
+            removals.remove(mark, false);
+        }
+        removals.remove(folder, true);
+    } catch (const std::system_error& error) {
+        if (error.code() != std::errc::directory_not_empty) {
+            throw;
+        }
+        make_mark(mark);
+    }
+}
+
+bool is_copy_folder(const fs::path& path) {
+    return is_folder(path) && std::ranges::all_of(names_in(path), [](const std::string& name) {
+        return is_own_name(name, unfinished_copy) || is_own_name(name, folder_mark);
+    });
+}
+
+// More than a mark or folders without a file: nothing is lost with those.
+bool holds_a_copy(const fs::path& folder) {
+    return std::ranges::any_of(all_in(folder), [](const fs::directory_entry& entry) {
+        return !entry.is_directory() && !is_own_name(entry.path().filename().string(), folder_mark);
+    });
+}
+
+bool is_rescue_folder(const fs::path& path) {
+    return is_folder(path) && (is_mark(path / folder_mark) || fs::is_empty(path));
+}
+
+std::vector<fs::path> rescue_folders_on(const fs::path& root) {
+    std::vector<fs::path> found;
+    for (const char* name : rescue_folders) {
+        if (is_rescue_folder(root / name)) {
+            found.push_back(root / name);
+        }
+    }
+    return found;
+}
+
+std::uintmax_t clusters_in(const fs::path& folder, std::uintmax_t cluster_bytes) {
+    std::uintmax_t clusters = 0;
+    for (const fs::directory_entry& entry : all_in(folder)) {
+        clusters += entry.is_regular_file() ? (entry.file_size() + cluster_bytes - 1) / cluster_bytes : 0;
+    }
+    return clusters;
+}
+
+// How much there was; none when it cannot be read.
+std::optional<std::size_t> read_whole(const OpenFile& file, off_t from, std::vector<char>& into) {
+    std::size_t filled = 0;
+    while (filled < into.size()) {
+        const ssize_t count = pread(file.get(), &into[filled], into.size() - filled, from + static_cast<off_t>(filled));
+        if (count < 0 && errno == EINTR) {
+            continue;
+        }
+        if (count < 0) {
+            return std::nullopt;
+        }
+        if (count == 0) {
+            break;
+        }
+        filled += static_cast<std::size_t>(count);
+    }
+    return filled;
+}
+
+// Not when one of them cannot be read: a bad place in a file is no reason to list nothing of the drive.
+bool same_content(const fs::path& left, const fs::path& right) {
+    const std::array files{OpenFile(left, O_RDONLY), OpenFile(right, O_RDONLY)};
+    if (!files[0].is_open() || !files[1].is_open()) {
+        return false;
+    }
+    std::vector<char> one(compared_at_once);
+    std::vector<char> other(compared_at_once);
+    for (off_t from = 0;; from += static_cast<off_t>(compared_at_once)) {
+        const auto count = read_whole(files[0], from, one);
+        if (!count || read_whole(files[1], from, other) != count ||
+            !std::ranges::equal(std::span(one).first(*count), std::span(other).first(*count))) {
+            return false;
+        }
+        if (*count < one.size()) {
+            return true;
+        }
+    }
+}
+
+// A drive that cannot hold a date before 1980 keeps a copy of such a file with 1980-01-01.
+bool same_date(std::int64_t left, std::int64_t right) {
+    constexpr std::int64_t start_of_1981 = 347155200;
+    return left == right || (left < start_of_1981 && right < start_of_1981);
+}
+
+} // namespace
+
+bool is_unfinished_copy(const fs::path& entry) {
+    return is_own_name(entry.filename().string(), unfinished_copy) && status_of_file(entry).has_value();
+}
+
+bool is_left_by_copying(const fs::path& entry) {
+    const std::string name = entry.filename().string();
+    return is_unfinished_copy(entry) || (is_own_name(name, copy_folder) && is_copy_folder(entry)) ||
+           (std::ranges::any_of(rescue_folders, [&name](const char* own) { return is_own_name(name, own); }) &&
+            is_rescue_folder(entry));
+}
+
+bool is_work_left_by_copying(const fs::path& entry) {
+    return is_unfinished_copy(entry) || (is_left_by_copying(entry) && holds_a_copy(entry));
+}
+
+CopyFolder::CopyFolder(const fs::path& root)
+    : m_folder(root / copy_folder), m_file(m_folder / unfinished_copy), m_mark(m_folder / folder_mark) {}
+
+bool CopyFolder::can_have_its_name() const {
+    return !status_at(m_folder) || is_copy_folder(m_folder);
+}
+
+void CopyFolder::check_name() const {
+    if (!can_have_its_name()) {
+        throw Refusal({ErrorKind::name_needed, copy_folder});
+    }
+}
+
+void CopyFolder::make() const {
+    check_name();
+    if (!status_at(m_mark)) {
+        static_cast<void>(make_folder(m_folder));
+        make_mark(m_mark);
+    }
+}
+
+void CopyFolder::hand_over(const fs::path& to) const {
+    move_entry(m_file, to);
+    if (utimensat(AT_FDCWD, m_mark.c_str(), nullptr, 0) != 0) {
+        throw last_error("set time");
+    }
+    sync(m_mark);
+}
+
+void CopyFolder::remove() const {
+    if (is_copy_folder(m_folder)) {
+        remove_ours(m_folder);
+    }
+}
+
+RescueFolder::RescueFolder(fs::path folder) : m_folder(std::move(folder)), m_mark(m_folder / folder_mark) {}
+
+bool RescueFolder::make() const {
+    if (!make_folder(m_folder) && (!is_rescue_folder(m_folder) || is_whole())) {
+        return false;
+    }
+    if (!status_at(m_mark)) {
+        make_mark(m_mark);
+    }
+    set_mark(time_of_not_whole);
+    return true;
+}
+
+void RescueFolder::make_folders_for(const fs::path& file) const {
+    fs::path folder = m_folder;
+    for (const fs::path& name : file.parent_path()) {
+        folder /= name;
+        if (make_folder(folder) || !status_at(folder / folder_mark)) {
+            make_mark(folder / folder_mark);
+        }
+    }
+}
+
+bool RescueFolder::is_whole() const {
+    const auto mark = status_of_file(m_mark);
+    return mark && mark->st_size == 0 && mark->st_mtim.tv_sec > time_between;
+}
+
+void RescueFolder::mark_whole() const {
+    set_mark(time_of_whole);
+}
+
+void RescueFolder::set_mark(std::int64_t time) const {
+    set_time(m_mark, time);
+    sync(m_mark);
+}
+
+void RescueFolder::remove() const {
+    if (is_whole()) {
+        set_mark(time_of_not_whole);
+    }
+    remove_ours(m_folder);
+}
+
+std::vector<RescueFolder> whole_rescue_folders(const fs::path& root) {
+    std::vector<RescueFolder> whole;
+    for (const fs::path& path : rescue_folders_on(root)) {
+        if (RescueFolder folder(path); folder.is_whole()) {
+            whole.push_back(std::move(folder));
+        }
+    }
+    return whole;
+}
+
+std::uintmax_t clusters_of_worthless_copies(const fs::path& root, std::uintmax_t cluster_bytes) {
+    std::uintmax_t clusters = is_copy_folder(root / copy_folder) ? clusters_in(root / copy_folder, cluster_bytes) : 0;
+    for (const fs::path& path : rescue_folders_on(root)) {
+        clusters += RescueFolder(path).is_whole() ? 0 : clusters_in(path, cluster_bytes);
+    }
+    return clusters;
+}
+
+void remove_worthless_copies(const fs::path& root) {
+    CopyFolder(root).remove();
+    for (const fs::path& path : rescue_folders_on(root)) {
+        if (const RescueFolder folder(path); !folder.is_whole()) {
+            folder.remove();
+        }
+    }
+}
+
+bool gives_way_to(const fs::path& at_its_place, const fs::path& rescued) {
+    const auto old = status_of_file(at_its_place);
+    const auto kept = status_of_file(rescued);
+    if (!old || !kept) {
+        return false;
+    }
+    return (old->st_size == 0 && kept->st_size > 0) ||
+           (old->st_size == kept->st_size && same_date(old->st_mtim.tv_sec, kept->st_mtim.tv_sec) && same_content(at_its_place, rescued));
+}
+
+} // namespace tidystick

@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: 2026 Marek Cupak
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Tidystick's repository, from the tidystick package: its packages and its metadata signed by the key beside it.
+[tidystick]
+name=Tidystick
+baseurl=@TIDYSTICK_REPOSITORY_URL@/rpm/fedora/$releasever/
+enabled=1
+gpgcheck=1
+repo_gpgcheck=1
+gpgkey=file://@TIDYSTICK_REPOSITORY_KEYRING@

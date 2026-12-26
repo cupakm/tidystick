@@ -1,0 +1,42 @@
+# SPDX-FileCopyrightText: 2026 Marek Cupak
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: Fault
+description: Something does not work as it should
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Version of Tidystick
+      description: Help > About Tidystick shows it.
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Distribution and desktop
+      placeholder: Debian 13, GNOME
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+      description: What you did, step by step, what you expected and what happened instead, with the exact words of any message. Started in a terminal by `QT_LOGGING_RULES="tidystick.technical.debug=true" tidystick`, the program also prints technical messages.
+    validations:
+      required: true
+  - type: dropdown
+    id: files
+    attributes:
+      label: Were files lost or damaged?
+      description: If so, stop using the stick or card, so that nothing more is overwritten.
+      options:
+        - "No"
+        - "Yes"
+        - I am not sure
+    validations:
+      required: true
+  - type: textarea
+    id: drive
+    attributes:
+      label: The stick or card
+      description: Its size and file system, and the player if it matters. File > "Details of the stick or card…" has a Copy button; the copy leaves out the serial number, but holds the drive's name, its volume ID, folder paths and usually your login name. Take out what you do not want to publish.

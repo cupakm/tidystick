@@ -1,0 +1,82 @@
+<!--
+SPDX-FileCopyrightText: 2026 Marek Cupak
+SPDX-License-Identifier: GPL-3.0-or-later
+-->
+<p>What changed in each release, newest first, with the day it was released.</p>
+<h3>1.2.7 (2026-12-26)</h3>
+<ul>
+<li>Tidystick has a new icon: the stick is still orange, now in metal, with the arrow and the list lit up in it.</li>
+</ul>
+<h3>1.2.6 (2026-12-24)</h3>
+<ul>
+<li>On Debian, pages that warn, such as the one shown while the service for sticks and cards is stopped, had no picture. They have one now.</li>
+<li>Help &gt; About Tidystick now opens the version history and the licence in windows of their own. The version history is no longer part of the manual.</li>
+</ul>
+<h3>1.2.5 (2026-12-24)</h3>
+<p>This release corrects faults, some of which could lose files. The first five are the serious ones.</p>
+<ul>
+<li>After a write that was stopped or had failed, the next one could delete the last copy of a file or folder, or an audio file that was still to be converted. This happened when one of two identical files or folders was marked for deletion and the other renamed or moved to its place, or when an older file of the new name lay beside the one to convert and a folder above them was renamed or moved, or when another file with the same date was taken for the converted copy. What is to stay now stays; where Tidystick cannot tell whether a file is the converted copy, both stay on the stick. Folders that swap or pass on their names are no longer taken for each other.</li>
+<li>Pulling out the stick or card while files were copied or deleted could cost other files too, at once or at the next write. Copying and deleting no longer do that. Still keep it plugged in until the write has ended: unplugging can damage files, and the window now warns against it also while files are moved or deleted.</li>
+<li>A conversion that broke off, for example at a damaged place of the file, counted as done, and the original on the stick was deleted in favour of a copy with part of its sound missing. Each copy is now checked against the length its original states, an Ogg file of several songs song by song; when the check finds sound missing, the file is left out of the write and named, and the original stays. A WAV copy of 4 GB or more, which players may stop before its end, is no longer made either.</li>
+<li>A file on your computer that became shorter while it was being copied arrived cut short, and the file it replaced on the stick was deleted. The write now stops and names the file, and the old one stays.</li>
+<li>In rare cases “Prepare for player…” and “Rename drive…” could change another stick or card than the one chosen: when the drives were exchanged meanwhile and the system had not noticed yet or answered very late, or, when preparing, if the system took two sticks for one drive. They now act on the chosen one or stop, and two such sticks are listed each by itself.</li>
+<li>A damaged name or folder on a stick or card is now told as damage, and “Prepare for player…” is offered. A stick the computer cannot open until it is restarted is no longer called damaged.</li>
+<li>When the system restarts its service for sticks and cards (UDisks), as an update does, the marked changes are kept while the stick stays plugged in; when that service had stopped, the list comes back by itself.</li>
+<li>Conversions: files that an interrupted write had not yet put back are converted too; titles and other tags of FLAC in Ogg files and of MP3 files with only an APE tag are kept; 24-bit files whose tags do not state their depth no longer become 16-bit. When the computer has too little free space for the converted files, or their folder cannot be written, the write says so and changes nothing on the stick. Ending Tidystick by force now ends the conversion too, which used to keep the stick busy.</li>
+<li>After a stopped or failed write the list keeps to what you wanted in more cases: a folder that takes a deleted one’s name no longer comes back as “name (2)”, audio files converted on their way into a new folder no longer stay there in both formats, and one that could not be converted keeps its place and is tried again.</li>
+<li>After a write that was stopped or had failed, Tidystick no longer says that the stick or card is fully written, that nothing was written to it or that it is left as it is, when that is not so. A window that was to close stays open when the stick cannot be read after the write, and one closed near the end still names the files that could not be converted. Closing the window while added files are looked at asks first, and Tidystick says so when added files or confirmed changes can no longer be taken because the list has changed.</li>
+<li>The window no longer freezes while a slow or failing stick is read, or for seconds while thousands of files in one folder are added or converted. After another program changed the stick, no name appears twice in a folder, and a column stays as narrow as you make it.</li>
+<li>On Arch Linux, a Tidystick repository you switched off in pacman.conf stays off at updates, and one you edited no longer remains active after Tidystick is removed. A full disk no longer leaves pacman.conf half written, and a pacman.conf that is a link stays one.</li>
+<li>This manual said that the copied details of a stick do not identify it. They leave out only the serial number; the Privacy section now names what they still hold.</li>
+</ul>
+<h3>1.2.4 (2026-12-06)</h3>
+<ul>
+<li>Help > Manual opens this manual on the Tidystick website in your browser, with pictures of the window; it reads well from a phone-sized window to a large screen, light or dark as your browser is set. The program no longer carries a copy of its own.</li>
+<li>The program's package adds the signed Tidystick repository itself, so updates come with the system's; the separate setup package is no longer needed, and one that is installed is replaced at the update.</li>
+</ul>
+<h3>1.2.3 (2026-12-05)</h3>
+<ul>
+<li>The Privacy section names the setup package from the website, which adds the signed Tidystick repository; the program's package adds none.</li>
+</ul>
+<h3>1.2.2 (2026-12-04)</h3>
+<ul>
+<li>The program and this manual speak of audio files, as a file may hold spoken word as well as music: the conversion's question, notices, tooltips and settings, the tooltip of "By track number", and here the section "Convert audio files".</li>
+<li>The manual has this version history.</li>
+</ul>
+<h3>1.2.0 (2026-12-03)</h3>
+<ul>
+<li>Audio files can be converted to MP3, AAC (.m4a), Ogg Vorbis, FLAC, WAV or ALAC (.m4a): the Convert button on the toolbar, and Edit, Convert. A conversion is marked in the list and done at "Write": a file added from your computer is converted on its way to the stick, a file on the stick is replaced by its converted copy once the copy is there whole. Converting needs the program ffmpeg; without it the commands are greyed and the menu names the package.</li>
+<li>"Conversion settings…" sets, for each format, the bit rate or quality, a constant or variable bit rate for MP3, FLAC's compression, the bit depth and the sample rate. A setting only lowers, and the settings are kept for the next start.</li>
+<li>The question before the write says how many files are converted and how many on the stick are replaced, and whether some go from one lossy format to another; its details name the replaced files. Files that are not audio, files in the chosen format already and files whose new name is taken are not converted, and a notice says so; a file ffmpeg cannot convert is left out of the write and named after it.</li>
+<li>Two new columns: Format (MP3, FLAC and the like, as the file's contents tell it; for a conversion both formats, for example "FLAC → MP3") and Size (for a folder, what it holds once the changes are written).</li>
+<li>The tooltips of "Undo" and "Redo" name the step, for example "Undo: Rename".</li>
+<li>The manual has the sections Language and Privacy; Help > About Tidystick says that it works offline, collects no data and sends nothing anywhere.</li>
+</ul>
+<h3>1.0.1 (2026-12-02)</h3>
+<ul>
+<li>The manual is shorter in English, Slovak and German, with no fact left out, and corrected where it differed from the program.</li>
+</ul>
+<h3>1.0.0 (2026-12-02)</h3>
+<p>The first public release, with packages for Debian 13, Ubuntu 26.04, Fedora 44 and Arch Linux and the source on the website. Since 0.1.0:</p>
+<ul>
+<li>"Write and eject" is now two commands: "Write" writes and leaves the stick plugged in, "Eject" makes it safe to unplug.</li>
+<li>Every button of the window is in one toolbar above the list, with icons of their own; the words and keys are in their tooltips. The list's right-click menu is gone: its commands are on the toolbar and in the Edit menu.</li>
+<li>A chosen audio file plays in the bar at the bottom of the window: Play and Pause, Rewind, the position, the volume and Mute. Playback pauses when the window loses focus; the volume is kept for the next start.</li>
+<li>Help > Manual (F1) opens this manual in the program, offline; Help > Website opens the same manual on the website, and Help > About Tidystick links the website.</li>
+<li>The columns can be moved and resized and are kept for the next start; "Reset columns" in a column head's right-click menu sets the widths the contents ask for. The Change column comes first, and each kind of change has its own word, icon and colour.</li>
+<li>Closing the window while it writes asks whether to stop writing; after a stopped or failed write the window stays open and says what happened. While it writes, the window says when not to unplug the stick.</li>
+<li>"Prepare for player…" asks you to type the word TIDYSTICK instead of the drive's name when that name has letters a keyboard may lack.</li>
+<li>In "Rename drive…", Enter cancels until you change the name.</li>
+<li>More cases are told in plain words: a stick the system itself uses a part of, a stick made read-only after an error, too many files in the top folder to set their order, a file with a name Tidystick needs for itself, links to a folder (left out of the list), and another program changing the stick during a write.</li>
+<li>Fixes from a review of the whole program, among them a window that hung after a write was refused because of a file that starts a computer.</li>
+</ul>
+<h3>0.1.0 (2026-11-26)</h3>
+<p>The first packages, for trying out.</p>
+<ul>
+<li>The list shows the top folder of the stick or card in the order a player follows, with titles, track numbers and lengths read from the audio files' tags.</li>
+<li>Files and folders are added by dragging them in or by "Add files…" and "Add folder…"; they are put in order by dragging, "Move up" and "Move down", or sorted by name, track number or date; "Undo" and "Redo" step back and forward.</li>
+<li>"Delete", "Rename", "Empty the trash" and Edit, Numbers mark changes in the list, and "Write and eject" writes them.</li>
+<li>"Prepare for player…" erases a stick or card and prepares it for a player, with a new name and, under "Advanced", exFAT for files over 4 GB; "Rename drive…" renames a FAT or exFAT drive without erasing it; "Details of the stick or card…" shows its partitions, file systems and what is on it.</li>
+<li>A stick that starts a computer is left as it is, a camera's or a phone's card is written only after a warning, and an external hard disk shows only with "Show external hard disks".</li>
+<li>English, Slovak and German.</li>
+</ul>

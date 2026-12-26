@@ -1,0 +1,48 @@
+.\" SPDX-FileCopyrightText: 2026 Marek Cupak
+.\" SPDX-License-Identifier: GPL-3.0-or-later
+.TH TIDYSTICK 1 "" "Tidystick @PROJECT_VERSION@" "User commands"
+.SH NAME
+tidystick \- put the files on a USB stick or SD card in order
+.SH SYNOPSIS
+.B tidystick
+.SH DESCRIPTION
+.B tidystick
+opens a window that lists the USB sticks and SD cards plugged into the computer.
+Files are copied onto one and set in the order a player follows, by name, track number or date or by dragging.
+Entries can also be renamed and deleted, the trash emptied, numbers put before the names, and the drive renamed;
+audio files are converted to MP3, AAC, Ogg Vorbis, FLAC, WAV or ALAC and previewed in the bar at the bottom of the
+window, the details of the stick or card are shown in their
+own window, and Help > Manual opens the manual on the website.
+The order is set on the plugged-in drive without administrator rights.
+A drive that starts a computer is never changed, unless you prepare it and type its name.
+A drive can be prepared for a player, which erases everything on it after a question.
+.PP
+The program takes no options.
+It needs UDisks2 to list, open, eject, rename and prepare drives, and for preparing them dosfstools and exfatprogs.
+Converting audio files needs the program ffmpeg.
+.SH FILES
+.TP
+.I ~/.config/tidystick/tidystick.conf
+The window's size, the columns, the volume of audio previews and the conversion settings
+.RI ( $XDG_CONFIG_HOME
+in place of
+.I ~/.config
+where set).
+.TP
+.I ~/.cache/tidystick
+Converted copies of audio files until they are written
+.RI ( $XDG_CACHE_HOME
+in place of
+.I ~/.cache
+where set).
+.TP
+.I share/doc/tidystick/copyright
+below the installation prefix (usually /usr): the licence.
+.SH COPYRIGHT
+Copyright \(co 2026 Marek Cupak.
+Tidystick is free software under the GNU General Public License, version 3 or any later version.
+It comes with no warranty.
+.SH SEE ALSO
+The manual, with pictures of the window, in English, Slovak and German:
+.UR @TIDYSTICK_HOMEPAGE_URL@/manual/
+.UE

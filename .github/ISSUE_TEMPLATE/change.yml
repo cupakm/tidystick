@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: 2026 Marek Cupak
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: Proposal
+description: A change you would like, or code you would like to write
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What you want to do
+      description: The task that Tidystick does not do or makes hard, and how you do it today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you propose
+  - type: checkboxes
+    id: code
+    attributes:
+      label: Code
+      options:
+        - label: I would like to write it myself, and wait for an answer here before I start (CONTRIBUTING.md)

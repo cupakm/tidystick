@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<!-- SPDX-FileCopyrightText: 2026 Marek Cupak -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tidystick manual</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<nav class="languages"><a href="../sk/index.html" hreflang="sk" lang="sk">Slovenčina</a><a href="../de/index.html" hreflang="de" lang="de">Deutsch</a></nav>
+<main>
+<h1>Tidystick manual</h1>
+<p>Tidystick puts the files on a USB stick or SD card in the order a player plays them, no terminal needed. It works on the plugged-in drive itself, without administrator rights: the order is set by renames alone, so any player that reads the drive in its own order plays the files in yours.</p>
+<p>Changes stay in the list in the window until written: "Write" writes them; "Prepare for player…" and "Rename drive…" also write, each after its own question.</p>
+<ul>
+<li><a href="#list">The list</a></li>
+<li><a href="#order">Putting the files in order</a></li>
+<li><a href="#write">Write</a></li>
+<li><a href="#eject">Eject</a></li>
+<li><a href="#numbers">Numbers for players that sort by name</a></li>
+<li><a href="#delete">Delete, rename and the trash</a></li>
+<li><a href="#convert">Convert audio files</a></li>
+<li><a href="#prepare">Prepare a stick or card</a></li>
+<li><a href="#rename-drive">Rename a drive</a></li>
+<li><a href="#details">Details of the stick or card</a></li>
+<li><a href="#locked">When a stick or card is not offered</a></li>
+<li><a href="#language">Language</a></li>
+<li><a href="#privacy">Privacy</a></li>
+<li><a href="#keys">Keys</a></li>
+</ul>
+
+<h2 id="list">The list</h2>
+<p>Plug in the stick or card and start Tidystick. The drive appears in the box at the left of the toolbar (with several plugged in, choose one there); the free space is at the right of the toolbar, before Write and Eject. The list shows the files and folders of the drive's top folder in the order a player follows, with titles read from the audio files' tags where they have them. The columns are: Change (what you added, deleted, moved or renamed), Name, Title and Track (from the file's tag), Length, Format (MP3, FLAC and the like, as the file's contents tell it; the name's ending only where they tell nothing), Size (for a folder, what it holds once the changes are written; what is marked for deletion shows what it takes up now), and Date (last changed); Title, Track, Length and Format show only while the drive holds audio files. Drag the column heads to reorder the columns and their edges to resize them; right-click a head and choose "Reset columns" for the widths the contents ask for.</p>
+<p>A chosen audio file (MP3, FLAC, Ogg Vorbis, Opus, M4A and others) plays in the bar at the bottom of the window: the Play button starts and pauses, the long slider seeks where you click or drag, the small one is the volume, Rewind goes to the start, Mute silences the sound. "Cannot play this file" means the format is not supported. Playback pauses when the window loses focus, Play goes on from there; the volume is kept for the next time.</p>
+<p>Add files by dragging them from your file manager into the list, or with "Add files…" (Ctrl+O) and "Add folder…" in the File menu; the toolbar has them too, with Undo, Redo, Prepare for player and more. When some of the added files have a name that is in the chosen folder already, Tidystick asks whether to leave those out or add them as well. What you add goes to the end of the chosen folder; else behind the chosen entry; else to the end of the list. A file already on the stick can be dragged inside the list to move it. Folders open in the list. "Delete" (Del) on an entry not yet written takes it out of the list ("Take out of the list") without marking it for deletion. Names follow the rules of the drive's file system: its length and letters, and no two entries in one folder whose names differ only in case. An added name the drive cannot take is changed: a character FAT does not allow becomes "_" ("What?.mp3" arrives as "What_.mp3"), a file that would make the stick start a computer and a name Tidystick needs for itself get a "_", a file added as well beside one of its name becomes "name (2)", and added folders of one name are merged.</p>
+<p>An external hard disk is shown only while "Show external hard disks" in the File menu is on, and opens only when you choose it; the switch is off again at every start.</p>
+<figure class="wide"><a class="zoom" href="../images/stick-en.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="../images/stick-en-dark.webp"><img src="../images/stick-en.webp" alt="The Tidystick window with a stick open: the toolbar with the drive box, the free space and the buttons Write and Eject, a list of its files in the order a player plays them, and the bar at the bottom that plays the chosen audio file" width="1267" height="570"></picture></a><figcaption>The window with a stick open: the list shows the files in the order a player plays them.</figcaption></figure>
+
+<h2 id="order">Putting the files in order</h2>
+<p>Drag an entry to where it should play, or choose it and use "Move up" (Alt+Up) and "Move down" (Alt+Down) in the Edit menu or on the toolbar. "Undo" (Ctrl+Z) and "Redo" step back and forward.</p>
+<p>The Sort button above the list, and Edit, Sort, sort the entries: "By name" reads the numbers in a name as numbers, so "2" comes before "10"; "By track number" follows the track numbers saved in the audio files, a folder whose files have none is left as it is; "By date" puts the oldest first. With a folder chosen, a sort acts on it and the folders in it; with none chosen, on everything.</p>
+<figure class="wide"><a class="zoom" href="../images/sort-en.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="../images/sort-en-dark.webp"><img src="../images/sort-en.webp" alt="The Edit menu of Tidystick with its Sort entry open: By name, By track number, By date" width="1267" height="570"></picture></a><figcaption>The Edit menu, with Sort open.</figcaption></figure>
+
+<h2 id="write">Write</h2>
+<p>"Write" (Ctrl+Return) copies the new files onto the stick or card and sets the order by renaming the entries on the drive. The progress shows below the list and "Stop" ends the write early: what was written stays, the rest of the list is unchanged. The stick stays plugged in; press "Eject" when you are ready to take it out. Closing the window while it writes asks whether to stop; stopped, the window stays open with the rest still marked. Near the end, when the write can no longer be stopped, it is finished first, then the stick is ejected and the window closes; if files had to be left out, the window stays open and names them.</p>
+<p>If an earlier write was interrupted, the notice above the list says so and "Write" finishes it. Until then your files may sit in folders named TIDYSTK1, TIDYSTK2, TIDYSTK4 or TIDYSTK5, which a file manager shows: they can hold the only copy of a file, so do not delete them; the next "Write" puts the files back. A folder of your own named TIDYSTK1 or TIDYSTK2 is treated the same way and emptied into the folder it is in. The folder TIDYSTK3 and the file TIDYSTK.TMP in the drive's top folder hold the program's own partial copies: they are never listed, and the next write removes them. An older version's TIDYSTK.TMP can stay until there is room on the stick for a copy of the files stored in the same place.</p>
+<p>Do not unplug the stick or card while it writes: the window says so, and pulling it out then can damage files.</p>
+<p>Before it writes, Tidystick asks when something is marked for deletion, audio files are to be converted or the drive has warnings (for example, a camera's card, a phone's card, or a drive marked as one that starts a computer): the question says what will go, and a deleted file cannot be brought back.</p>
+
+<h2 id="eject">Eject</h2>
+<p>"Eject" takes the stick or card out without writing; with unwritten changes it asks first. At "Safe to unplug", take the stick out. "Read again" (F5) reads the drive again, for when another program was using it.</p>
+<h2 id="numbers">Numbers for players that sort by name</h2>
+<p>Some players go by the names of the files, not by the stored order. In the Edit menu, Numbers, "Put numbers before the names" gives every file and folder a number, 01, 02 and on, in the order of your list, each folder from 01, so that a player sorting by name plays in your order; with a folder chosen, only it and the folders in it. "Take the numbers off" removes the numbers Tidystick put there. A number that belongs to a name, such as "99 Luftballons", stays; an album's own numbering 01, 02 and on in one folder cannot be told from Tidystick's and is taken off too. Both can be taken back with "Undo".</p>
+<figure class="wide"><a class="zoom" href="../images/numbers-en.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="../images/numbers-en-dark.webp"><img src="../images/numbers-en.webp" alt="The Edit menu of Tidystick with its Numbers entry open: Put numbers before the names, Take the numbers off" width="1267" height="570"></picture></a><figcaption>The Edit menu, with Numbers open.</figcaption></figure>
+
+<h2 id="delete">Delete, rename and the trash</h2>
+<p>"Delete" (Del) and "Rename" (F2) are in the Edit menu and on the toolbar. A deleted file stays in the list, struck out, and leaves the stick only at "Write". It does not go to a trash of the computer, so it cannot be brought back.</p>
+<p>A top folder ".Trash" or ".Trash-N" on the drive is the trash a file manager leaves there; "Empty the trash" in the Edit menu marks what is inside, and the folder stays.</p>
+
+<h2 id="convert">Convert audio files</h2>
+<p>Some players play only some formats, for example MP3 but not FLAC. The Convert button on the toolbar, and Edit, Convert, convert the chosen audio files, and those in the chosen folders, to MP3, AAC (.m4a), Ogg Vorbis, FLAC, WAV or ALAC (.m4a, lossless, for Apple devices). The file takes the new format's ending, and the Format column shows both formats, for example "FLAC → MP3"; a file on the stick gets the mark "Converted", one you add keeps "New". Nothing is converted until "Write": a file added from your computer is converted on its way to the stick, and the file on your computer stays as it is; a file on the stick is replaced by its converted copy, and the original is deleted only once the copy is on the stick whole. The question before the write says how many audio files are converted and how many on the stick are replaced; its details list those. "Undo" takes a conversion back, and converting a file to its own format again cancels it.</p>
+<p>MP3, AAC and Ogg Vorbis are lossy: they leave out sounds the ear hardly notices, for much smaller files. A file that is lossy already loses a little more in another lossy format; its tooltip and the question say so. FLAC, WAV and ALAC keep every bit of the sound, but lossy audio made lossless sounds no better than before: it gets 16 bits and only takes more room. Titles, track numbers and the cover go along; WAV keeps none of them.</p>
+<p>"Conversion settings…" at the end of the menu sets, for each format, the bit rate or quality, FLAC's compression, the bit depth and the sample rate. By default MP3 and AAC have 256 kbit/s, MP3 at a constant bit rate, as some players show a wrong length for a variable one; Ogg Vorbis quality 6; FLAC compression 8, the smallest files; and each file keeps its own sample rate, as far as the format holds it (MP3 up to 48 kHz, AAC up to 96 kHz), and its bit depth, at most 24 bits. A setting only lowers: an audio file is never written with a higher sample rate or more bits than it has.</p>
+<p>Converting needs the program ffmpeg (the package ffmpeg; on Fedora ffmpeg-free). Without it the conversion commands are greyed and the menu names the package. An audio file ffmpeg cannot convert, one so damaged that part of its sound would be missing from the copy, or one whose WAV copy would be 4 GB or more (6 h 45 min at CD quality), is left out of the write, and named after it; the rest is written. The converted files need free space on your computer until they are copied: when it is too little, the write says so and changes nothing on the stick. Files that are not audio, audio files in that format already and those whose new name the folder holds already are not converted, and a notice says so.</p>
+
+<h2 id="prepare">Prepare a stick or card</h2>
+<p>"Prepare for player…" in the File menu erases everything on a stick or card and prepares it for the player, for example a new one or one with a file system Tidystick cannot change. Tidystick lists what will go, asks before it starts, and counts once more right before it erases; in some cases, for example for a drive that starts a computer, one with several parts, a hard disk or one it cannot read, it first asks you to type the drive's name, or the word TIDYSTICK when the name has characters beyond Western European ones (č or Greek letters, say). You can give the drive a new name there. Under "Advanced" the drive can be made for files over 4 GB (exFAT), which some players do not read. Without it the drive gets FAT32 (FAT16 below 512 MiB). A drive over 2 TiB is prepared only up to that size.</p>
+<figure class="wide"><a class="zoom" href="../images/prepare-en.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="../images/prepare-en-dark.webp"><img src="../images/prepare-en.webp" alt="The question Prepare for player: everything on the drive will be erased, what is on it, the new name, the option Advanced and the button Erase everything" width="1267" height="570"></picture></a><figcaption>The question before a stick is prepared: what will be erased, and the name to type to be sure.</figcaption></figure>
+
+<h2 id="rename-drive">Rename a drive</h2>
+<p>The name of a stick or card is what the computer, and many players, show for it. "Rename drive…" in the File menu changes it and leaves the files as they are. It works on a stick or card with FAT or exFAT that is open and does not start a computer; the drive is closed for a moment and opened again. A FAT name has at most 11 capital letters, digits and the signs FAT allows (small letters and accents become capital letters without accents); an exFAT name up to 11 characters of any script.</p>
+<figure class="wide"><a class="zoom" href="../images/rename-en.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="../images/rename-en-dark.webp"><img src="../images/rename-en.webp" alt="The question Rename drive: the name now, a field for the new name and the buttons Rename and Cancel" width="1267" height="570"></picture></a><figcaption>The question Rename drive.</figcaption></figure>
+
+<h2 id="details">Details of the stick or card</h2>
+<p>The button beside the drive selector, and "Details of the stick or card…" in the File menu, open a window of selectable text about the chosen drive: its partitions, file systems, USB speed, options of the opening and serial number; for an open drive also what is on it, counted by ending, the trash, each folder's order as the least entries to move, and whether it starts a computer. Nothing is written to the drive and it is not ejected. The Copy button copies the text, without the serial number.</p>
+
+<h2 id="locked">When a stick or card is not offered</h2>
+<p>Tidystick says on its page why it leaves a stick or card as it is: it starts a computer, is locked against writing, is protected by a password, has a file system it cannot change, or cannot be read. Use another stick or card. One locked against writing has to be unlocked first, by its slider or switch. One that starts a computer is never written to: a move that would make one is refused and says so. For the rest (one that starts a computer, one protected by a password, one with a file system it cannot change, a damaged one) it also offers "Prepare for player…", which erases everything on it. If a stick is busy with another program, close the windows that show its files and press "Read again".</p>
+<p>A stick that reports itself as a hard disk is not offered either: the empty page says "Not shown, as it may be an external hard disk". Switch on "Show external hard disks" in the File menu and choose it above.</p>
+<figure class="wide"><a class="zoom" href="../images/locked-en.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="../images/locked-en-dark.webp"><img src="../images/locked-en.webp" alt="The Tidystick window with a stick that starts a computer: a padlock, the words that the stick is left as it is and why, and the button Prepare for player" width="1267" height="570"></picture></a><figcaption>A stick that starts a computer: Tidystick says why it leaves it alone.</figcaption></figure>
+
+<h2 id="language">Language</h2>
+<p>Tidystick shows its texts in the language your system is set to (the desktop's language setting, or the variables LANGUAGE, LC_ALL, LC_MESSAGES and LANG). English, Slovak and German are built in; for any other language Tidystick shows English, as it does when the system is set to C or POSIX. There is no language menu; to start it once in another language, type LANGUAGE=sk tidystick in a terminal (de for German, en for English).</p>
+<!-- test: translations_test.cpp:LANGUAGE list in order; translations_test.cpp:LANGUAGE ignored in the C locale -->
+
+<h2 id="privacy">Privacy</h2>
+<p>Tidystick works offline, collects no data and sends nothing anywhere; only its manual is on the website. In detail:</p>
+<ul>
+<li>It connects to nothing: it has no update check, no usage report and no crash report, and contains no network code of its own. It gives the audio preview only files from your computer. Audio files are converted on your computer by the program ffmpeg, which may open nothing but the file it converts. <!-- test: privacy_check.py:no_connection; privacy_sources_check.py:no_network_code; privacy_sources_check.py:local_files_only; audio_conversion_test.cpp:a_song_that_names_an_address_opens_nothing; audio_conversion_test.cpp:a_song_that_lists_other_files_opens_none --></li>
+<li>It remembers only the window's size and place, the columns' widths and order, the preview volume and the conversion settings, in the file ~/.config/tidystick/tidystick.conf; nothing about your drives or files. <!-- test: privacy_session.cpp:known_settings; privacy_sources_check.py:settings_keys --></li>
+<li>It writes no log file; messages, if there are any, go to the terminal it was started from or, started from a launcher, to the session's own log, which is the system's. <!-- test: privacy_sources_check.py:no_log_file; privacy_check.py:no_other_files --></li>
+<li>Converted audio files wait in the folder ~/.cache/tidystick until the write has copied them to the stick; the write removes the folder when it ends, also when it is stopped or fails, and one left by a write that was killed goes at the next write. An audio file on your computer is never changed. <!-- test: privacy_check.py:CONVERSION_CACHE; audio_conversion_test.cpp:a_write_s_folder_goes_with_it_and_takes_what_a_killed_run_left; write_drive_test.cpp:a_stop_while_converting_changes_nothing; privacy_session.cpp:computer_song_unchanged --></li>
+<li>It leaves nothing of its own on the stick: a write removes its working folders. An interrupted write leaves them until the next "Write" finishes it. <!-- test: privacy_session.cpp:TIDYSTK3; write_drive_test.cpp:finishes_an_interrupted_run --></li>
+<li>It reads only the stick or card that is open in the window (one you plug in opens by itself) and the files and folders you add, and never searches the rest of your computer; the list of drives comes from the system's own information about them. Titles are read from the files themselves, on your computer, with no lookup on the internet. <!-- test: privacy_check.py:reads_no_search; privacy_check.py:no_connection --></li>
+<li>The Copy button of the details window leaves out the serial number. The copy still holds the drive's name, the volume ID and the folder the drive is open in, whose path usually has your login name. It also gives the paths of up to five folders on it that are out of order. <!-- test: window_test.cpp:details_of_an_open_drive --></li>
+<li>The manual is on the Tidystick website. Help > Manual, Help > Website and the address in Help > About Tidystick open the website in your browser, only when you choose them; the program itself fetches nothing, and the manual's text and pictures name nothing on other servers. <!-- test: privacy_session.cpp:manual::open_contents; privacy_sources_check.py:manual_loads_nothing_online; privacy_session.cpp:websiteLabel; privacy_sources_check.py:opens_only_on_a_click --></li>
+<li>The program's package adds the signed Tidystick repository with its key, so the system gets Tidystick's updates with its own and checks their signature. It adds no service and no scheduled job of its own; when the system checks for updates, by itself or when you ask, it also asks the Tidystick website, as it asks its other sources, and removing Tidystick removes the repository. Deleting the repository's file or section lasts only until the next update of Tidystick, which puts it back. Switched off, it stays off on Fedora and Arch; on Debian and Ubuntu that too lasts only until the next update. <!-- test: privacy_sources_check.py:no_background_job; privacy_sources_check.py:package_adds_the_signed_repository; arch_install_check.py:test_an_upgrade_leaves_a_commented_out_section_off --></li>
+<li>The desktop's own parts are the desktop's: the file chooser of "Add files…" and "Add folder…" may remember recently used folders, the sound and graphics libraries of your system may keep their own caches in your home folder, and the question for a password is the system's. Tidystick itself keeps none of it. <!-- test: privacy_check.py:LIBRARY_CACHES --></li>
+</ul>
+
+<h2 id="keys">Keys</h2>
+<table>
+<tr><td>F1</td><td>Opens this manual</td></tr>
+<tr><td>Ctrl+Return</td><td>Write</td></tr>
+<tr><td>Ctrl+O</td><td>Add files…</td></tr>
+<tr><td>F5</td><td>Read again</td></tr>
+<tr><td>Alt+S</td><td>Go to the stick or card box</td></tr>
+<tr><td>F2</td><td>Rename the chosen entry</td></tr>
+<tr><td>Del</td><td>Delete the chosen entries (marks them)</td></tr>
+<tr><td>Alt+Up, Alt+Down</td><td>Move the chosen entries up, down</td></tr>
+<tr><td>Shift+Up, Shift+Down, Shift+click, Ctrl+click</td><td>Choose several entries</td></tr>
+<tr><td>Ctrl+Z, Ctrl+Shift+Z</td><td>Undo, redo</td></tr>
+<tr><td>Ctrl+Q</td><td>Quit</td></tr>
+</table>
+<p>The menu bar also has Help > Manual (this manual), Help > Website and Help > About Tidystick (version, version history, copyright and licence).</p>
+</main>
+</body>
+</html>

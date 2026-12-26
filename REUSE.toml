@@ -1,0 +1,28 @@
+# SPDX-FileCopyrightText: 2026 Marek Cupak
+# SPDX-License-Identifier: GPL-3.0-or-later
+version = 1
+
+# Seconds of silence and a sine made with ffmpeg, Qt's translation files, and the icon drawn by tools/icon_pngs.py.
+[[annotations]]
+path = ["tests/audio/*", "i18n/*.ts", "app/icons/png/*"]
+SPDX-FileCopyrightText = "2026 Marek Cupak"
+SPDX-License-Identifier = "GPL-3.0-or-later"
+
+# The manual's pictures: stills of the program's window at scale 2.
+# The repository's public key, which takes no comment of its own.
+[[annotations]]
+path = ["help/images/*.webp", "packaging/sources/tidystick.asc"]
+SPDX-FileCopyrightText = "2026 Marek Cupak"
+SPDX-License-Identifier = "GPL-3.0-or-later"
+
+# JSON takes no comment.
+[[annotations]]
+path = ["CMakePresets.json"]
+SPDX-FileCopyrightText = "2026 Marek Cupak"
+SPDX-License-Identifier = "GPL-3.0-or-later"
+
+# Templates of files whose format takes no comment before its first line (Debian's copyright, changelog and control).
+[[annotations]]
+path = ["packaging/changelog.in", "packaging/changelog.rpm.in", "packaging/copyright.in"]
+SPDX-FileCopyrightText = "2026 Marek Cupak"
+SPDX-License-Identifier = "GPL-3.0-or-later"

@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: 2026 Marek Cupak
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Maintainer: @TIDYSTICK_MAINTAINER@
+# Packs a build that is there already (the preset arch); nothing is downloaded or compiled here. Not for the AUR, where
+# one builds from a published source archive.
+pkgname=tidystick
+pkgver=@PROJECT_VERSION@
+pkgrel=@TIDYSTICK_PACKAGE_RELEASE@
+pkgdesc='Put the files on your USB stick or SD card in order'
+url='@TIDYSTICK_HOMEPAGE_URL@'
+arch=('x86_64')
+license=('GPL-3.0-or-later')
+# UDisks is reached over D-Bus, and runs mkfs.vfat and mkfs.exfat of the two others. qt6-multimedia is for the audio
+# previews; the ffmpeg media plugin the player loads at run time is the package qt6-multimedia-ffmpeg.
+depends=('qt6-base' 'qt6-multimedia' 'qt6-multimedia-ffmpeg' 'taglib' 'libgcc' 'libstdc++' 'glibc' 'hicolor-icon-theme' 'udisks2' 'dosfstools' 'exfatprogs')
+# The program ffmpeg converts audio files; without it the conversion commands are greyed.
+optdepends=('ffmpeg: convert audio files to MP3, AAC, Ogg Vorbis, FLAC, WAV or ALAC')
+options=('!debug')
+# The package adds Tidystick's signed repository itself (docs/packaging.md, Repositories): the server list, the key and
+# the install script that writes the section into pacman.conf. It takes the place of the tidystick-repository package of
+# 1.2.3 and before, which held the server list too: pacman -Syu offers to replace it.
+backup=('etc/pacman.d/tidystick-mirrorlist')
+install=tidystick.install
+replaces=('tidystick-repository')
+conflicts=('tidystick-repository')
+
+package() {
+    DESTDIR="$pkgdir" cmake --install '@PROJECT_BINARY_DIR@'
+}

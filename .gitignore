@@ -1,0 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Marek Cupak
+# SPDX-License-Identifier: GPL-3.0-or-later
+build/
+build-*/
+__pycache__/

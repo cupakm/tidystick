@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<!-- SPDX-FileCopyrightText: 2026 Marek Cupak -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="sk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Príručka Tidysticku</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<nav class="languages"><a href="../en/index.html" hreflang="en" lang="en">English</a><a href="../de/index.html" hreflang="de" lang="de">Deutsch</a></nav>
+<main>
+<h1>Príručka Tidysticku</h1>
+<p>Tidystick uloží súbory na USB kľúč alebo SD kartu v poradí, v akom ich prehrávač prehrá; terminál netreba. Pracuje so zapojenou jednotkou samotnou, bez práv správcu: poradie nastaví iba premenovaním, takže každý prehrávač, ktorý číta jednotku vo vlastnom poradí, prehrá súbory vo vašom.</p>
+<p>Zmeny zostanú v zozname v okne, kým ich nezapíšete: „Zapísať“ ich zapíše; zapisuje aj „Pripraviť pre prehrávač…“ a „Premenovať jednotku…“, každé po vlastnej otázke.</p>
+<ul>
+<li><a href="#list">Zoznam</a></li>
+<li><a href="#order">Zoradenie súborov</a></li>
+<li><a href="#write">Zapísať</a></li>
+<li><a href="#eject">Vysunúť</a></li>
+<li><a href="#numbers">Čísla pre prehrávače, čo radia podľa mien</a></li>
+<li><a href="#delete">Mazanie, premenovanie a kôš</a></li>
+<li><a href="#convert">Prevod zvukových súborov</a></li>
+<li><a href="#prepare">Príprava kľúča alebo karty</a></li>
+<li><a href="#rename-drive">Premenovanie jednotky</a></li>
+<li><a href="#details">Podrobnosti o kľúči alebo karte</a></li>
+<li><a href="#locked">Keď Tidystick kľúč alebo kartu neponúkne</a></li>
+<li><a href="#language">Jazyk</a></li>
+<li><a href="#privacy">Súkromie</a></li>
+<li><a href="#keys">Klávesy</a></li>
+</ul>
+
+<h2 id="list">Zoznam</h2>
+<p>Zapojte kľúč alebo kartu a spustite Tidystick. Jednotka sa objaví v poli vľavo na paneli nástrojov (keď je zapojených viac, vyberte jednu tam); voľné miesto je na paneli nástrojov vpravo, pred tlačidlami Zapísať a Vysunúť. Zoznam ukazuje súbory a priečinky vrchného priečinka jednotky v poradí, ktorým sa riadi prehrávač, s názvami prečítanými z tagov zvukových súborov, kde ich majú. Stĺpce sú: Zmena (čo ste pridali, zmazali, presunuli alebo premenovali), Súbor, Názov a Číslo (z tagu súboru), Dĺžka, Formát (MP3, FLAC a podobne, ako ho prezradí obsah súboru; koncovka názvu súboru len tam, kde obsah nepovie nič), Veľkosť (pri priečinku to, čo bude obsahovať po zapísaní zmien; čo je označené na zmazanie, ukazuje, koľko miesta zaberá teraz) a Dátum (posledná zmena); Názov, Číslo, Dĺžka a Formát sa ukážu, len keď jednotka obsahuje zvukové súbory. Hlavičky stĺpcov potiahnite na preusporiadanie a ich hrany na zmenu šírky; pravým tlačidlom na hlavičke a voľbou „Obnoviť stĺpce“ vrátite šírky, aké obsah vyžaduje.</p>
+<p>Vybraný zvukový súbor (MP3, FLAC, Ogg Vorbis, Opus, M4A a iné) sa prehrá v lište dole v okne: tlačidlo Prehrať spustí a pozastaví, dlhý posuvník posúva tam, kam kliknete alebo potiahnete, malý je hlasitosť, Na začiatok ide na začiatok súboru, Vypnúť zvuk stíši zvuk. „Tento súbor nejde prehrať“ znamená, že formát nie je podporovaný. Prehrávanie sa pozastaví, keď okno stratí fokus, Prehrať pokračuje odtiaľ; hlasitosť sa pamätá aj nabudúce.</p>
+<p>Súbory pridajte potiahnutím z manažéra súborov do zoznamu, alebo cez „Pridať súbory…“ (Ctrl+O) a „Pridať priečinok…“ v ponuke Súbor; sú aj na paneli nástrojov, spolu so Späť, Znova, Pripraviť pre prehrávač a ďalšími. Keď niektoré pridané súbory majú meno, čo je vo vybranom priečinku už, Tidystick sa spýta, či ich vynechať alebo pridať tiež. Pridané ide na koniec vybraného priečinka; inak za vybranú položku; inak na koniec zoznamu. Súbor, čo je na kľúči už, môžete v zozname potiahnuť a presunúť. Priečinky sa v zozname otvoria. „Zmazať“ (Del) na položke, ktorá ešte nie je zapísaná, ju vyradí zo zoznamu („Vyradiť zo zoznamu“) bez označenia na zmazanie. Mená sa riadia pravidlami súborového systému jednotky: dĺžkou a písmenami, a v jednom priečinku nie dve mená líšiace sa iba veľkosťou písmen. Pridané meno, ktoré jednotka neprijme, sa zmení: znak, ktorý FAT nedovoľuje, sa zmení na „_“ („What?.mp3“ príde ako „What_.mp3“), súbor, pre ktorý by kľúč spúšťal počítač, a meno, ktoré Tidystick potrebuje pre seba, dostanú „_“, súbor pridaný popri súbore s rovnakým menom dostane „meno (2)“ a pridané priečinky s rovnakým menom sa zlúčia.</p>
+<p>Externý pevný disk sa ukáže, len keď je zapnuté „Zobraziť externé disky“ v ponuke Súbor, a otvorí sa, až keď ho vyberiete; prepínač je pri každom štarte znova vypnutý.</p>
+<figure class="wide"><a class="zoom" href="../images/stick-sk.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="../images/stick-sk-dark.webp"><img src="../images/stick-sk.webp" alt="Okno Tidystick s otvoreným kľúčom: panel nástrojov s poľom jednotky, voľným miestom a tlačidlami Zapísať a Vysunúť, zoznam jeho súborov v poradí, v akom ich hrá prehrávač, a dolný pás, ktorý prehrá vybraný zvukový súbor" width="1267" height="570"></picture></a><figcaption>Okno s otvoreným kľúčom: zoznam ukazuje súbory v poradí, v akom ich hrá prehrávač.</figcaption></figure>
+
+<h2 id="order">Zoradenie súborov</h2>
+<p>Položku potiahnite tam, kde má hrať, alebo ju vyberte a použite „Posunúť nahor“ (Alt+šípka hore) a „Posunúť nadol“ (Alt+šípka dole) v ponuke Úpravy alebo na paneli nástrojov. „Späť“ (Ctrl+Z) a „Znova“ kroky vrátia a zopakujú.</p>
+<p>Tlačidlo Zoradiť nad zoznamom a Úpravy, Zoradiť zoradia položky: „Podľa súboru“ číta čísla v mene ako čísla, takže „2“ je pred „10“; „Podľa čísla stopy“ sa riadi číslami stôp uloženými v zvukových súboroch, priečinok, ktorého súbory ich nemajú, zostane ako je; „Podľa dátumu“ dá najstarší prvý. S vybraným priečinkom triedi ten a priečinky v ňom; bez vybraného všetko.</p>
+<figure class="wide"><a class="zoom" href="../images/sort-sk.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="../images/sort-sk-dark.webp"><img src="../images/sort-sk.webp" alt="Ponuka Úpravy v Tidystick s otvorenou položkou Zoradiť: Podľa súboru, Podľa čísla stopy, Podľa dátumu" width="1267" height="570"></picture></a><figcaption>Ponuka Úpravy s otvorenou položkou Zoradiť.</figcaption></figure>
+
+<h2 id="write">Zapísať</h2>
+<p>„Zapísať“ (Ctrl+Return) skopíruje nové súbory na kľúč alebo kartu a nastaví poradie premenovaním položiek na jednotke. Priebeh je pod zoznamom a „Zastaviť“ zápis ukončí skôr: čo je zapísané, zostane, zvyšok zoznamu je nezmenený. Kľúč zostáva zapojený; stlačte „Vysunúť“, keď budete pripravení ho vytiahnuť. Zavretie okna počas zápisu vyvolá otázku, či zápis zastaviť; po zastavení zostane okno otvorené a zvyšok ostane označený. Ku koncu, keď sa už zastaviť nedá, sa zápis najprv dokončí, potom sa kľúč vysunie a okno sa zatvorí; ak sa však niektoré súbory museli vynechať, okno zostane otvorené a vymenuje ich.</p>
+<p>Ak sa predošlý zápis prerušil, Tidystick to povie v oznámení nad zoznamom a „Zapísať“ ho dokončí. Dovtedy môžu byť vaše súbory v priečinkoch s názvom TIDYSTK1, TIDYSTK2, TIDYSTK4 alebo TIDYSTK5, ktoré manažér súborov ukáže: môže v nich byť jediná kópia súboru, preto ich nemažte; ďalší „Zapísať“ súbory vráti na miesto. S vlastným priečinkom s názvom TIDYSTK1 alebo TIDYSTK2 sa zaobchádza rovnako a jeho obsah sa presunie do priečinka, v ktorom leží. V priečinku TIDYSTK3 a v súbore TIDYSTK.TMP vo vrchnom priečinku jednotky sú čiastočné kópie, ktoré robí program sám: nikdy sa nezobrazia a ďalší zápis ich odstráni. Súbor TIDYSTK.TMP zo staršej verzie môže zostať, kým na kľúči nebude miesto na kópiu súborov uložených na tom istom mieste.</p>
+<p>Počas zápisu kľúč ani kartu nevyťahujte: okno to povie a vytiahnutie vtedy môže poškodiť súbory.</p>
+<p>Pred zápisom sa Tidystick spýta, keď je niečo označené na zmazanie, zvukové súbory sa majú previesť alebo má jednotka varovania (napríklad karta fotoaparátu, karta telefónu alebo jednotka označená ako taká, čo spúšťa počítač): otázka povie, čo pôjde preč, a zmazaný súbor sa nedá vrátiť.</p>
+
+<h2 id="eject">Vysunúť</h2>
+<p>„Vysunúť“ vysunie kľúč alebo kartu bez zapísania; pri nezapísaných zmenách sa najprv opýta. Pri „Teraz sa dá bezpečne vytiahnuť“ vytiahnite kľúč. „Načítať znova“ (F5) jednotku načíta znovu, napríklad keď ju používal iný program.</p>
+
+<h2 id="numbers">Čísla pre prehrávače, čo radia podľa mien</h2>
+<p>Niektoré prehrávače idú podľa mien súborov, nie podľa uloženého poradia. V ponuke Úpravy, Čísla, „Dať pred názvy čísla“ dá každému súboru a priečinku číslo 01, 02 a ďalej, v poradí vášho zoznamu, každý priečinok od 01, takže prehrávač, čo radí podľa mien, hrá vo vašom poradí; pri vybranom priečinku len ten a priečinky v ňom. „Odstrániť čísla“ odstráni čísla, čo tam dal Tidystick. Číslo, čo patrí k menu, ako „99 Luftballons“, zostane; vlastné číslovanie albumu 01, 02 a ďalej v jednom priečinku sa od číslovania Tidysticku nedá rozlíšiť a odstráni sa tiež. Obe sa dajú vrátiť cez „Späť“.</p>
+<figure class="wide"><a class="zoom" href="../images/numbers-sk.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="../images/numbers-sk-dark.webp"><img src="../images/numbers-sk.webp" alt="Ponuka Úpravy v Tidystick s otvorenou položkou Čísla: Dať pred názvy čísla, Odstrániť čísla" width="1267" height="570"></picture></a><figcaption>Ponuka Úpravy s otvorenou položkou Čísla.</figcaption></figure>
+
+<h2 id="delete">Mazanie, premenovanie a kôš</h2>
+<p>„Zmazať“ (Del) a „Premenovať“ (F2) sú v ponuke Úpravy a na paneli nástrojov. Zmazaný súbor zostane v zozname prečiarknutý a z kľúča zmizne až pri „Zapísať“. Nejde do koša počítača, takže sa nedá vrátiť.</p>
+<p>Vrchný priečinok „.Trash“ alebo „.Trash-N“ na jednotke je kôš, ktorý tam zanechávajú správcovia súborov; „Vyprázdniť kôš“ v ponuke Úpravy označí, čo je v ňom, a priečinok ostane.</p>
+
+<h2 id="convert">Prevod zvukových súborov</h2>
+<p>Niektoré prehrávače hrajú len niektoré formáty, napríklad MP3, no nie FLAC. Tlačidlo Previesť na paneli nástrojov a Úpravy, Previesť prevedú vybrané zvukové súbory a zvukové súbory vo vybraných priečinkoch do MP3, AAC (.m4a), Ogg Vorbis, FLAC, WAV alebo ALAC (.m4a, bezstratový, pre zariadenia Apple). Súbor dostane koncovku nového formátu a stĺpec Formát ukáže oba formáty, napríklad „FLAC → MP3“; súbor na kľúči dostane značku „Prevedené“, pridaný si nechá „Nové“. Nič sa neprevedie pred „Zapísať“: súbor pridaný z počítača sa prevedie cestou na kľúč a súbor v počítači zostane, aký je; súbor na kľúči nahradí jeho prevedená kópia a originál sa zmaže, až keď je kópia na kľúči celá. Otázka pred zápisom povie, koľko zvukových súborov sa prevedie a koľko sa ich na kľúči nahradí; jej podrobnosti ich vymenujú. „Späť“ prevod vráti a prevod súboru znova do jeho vlastného formátu ho zruší.</p>
+<p>MP3, AAC a Ogg Vorbis sú stratové: vynechajú zvuky, ktoré ucho takmer nepočuje, za oveľa menšie súbory. Súbor, ktorý už je stratový, v inom stratovom formáte stratí ešte trochu; povie to jeho bublinová nápoveda aj otázka. FLAC, WAV a ALAC zachovajú každý bit zvuku, no stratový súbor prevedený do bezstratového formátu neznie lepšie než predtým: dostane 16 bitov a len zaberie viac miesta. Názvy, čísla stôp a obal idú s ním; WAV z nich nezachová nič.</p>
+<p>„Nastavenia prevodu…“ na konci ponuky nastavia pre každý formát dátový tok alebo kvalitu, kompresiu FLAC, bitovú hĺbku a vzorkovaciu frekvenciu. Predvolene majú MP3 a AAC 256 kbit/s, MP3 so stálym dátovým tokom, lebo pri premenlivom niektoré prehrávače ukážu nesprávnu dĺžku; Ogg Vorbis kvalitu 6; FLAC kompresiu 8, najmenšie súbory; a každý súbor si nechá vlastnú vzorkovaciu frekvenciu, pokiaľ ju formát unesie (MP3 najviac 48 kHz, AAC najviac 96 kHz), a bitovú hĺbku, najviac 24 bitov. Nastavenie iba znižuje: zvukový súbor sa nikdy nezapíše s vyššou vzorkovacou frekvenciou ani s viac bitmi, než má.</p>
+<p>Prevod potrebuje program ffmpeg (balík ffmpeg; vo Fedore ffmpeg-free). Bez neho sú príkazy prevodu sivé a ponuka uvedie balík. Zvukový súbor, ktorý ffmpeg nevie previesť, ktorý je taký poškodený, že by v kópii chýbala časť zvuku, alebo ktorého kópia vo formáte WAV by mala 4 GB a viac (6 h 45 min v kvalite CD), sa zo zápisu vynechá a po ňom sa vymenuje; ostatné sa zapíše. Prevedené súbory potrebujú voľné miesto vo vašom počítači, kým sa neskopírujú: keď ho je primálo, zápis to povie a na kľúči nič nezmení. Súbory, ktoré nie sú zvukové, zvukové súbory, ktoré už v tom formáte sú, a tie, ktorých nový názov už priečinok má, sa neprevedú a oznámenie to povie.</p>
+
+<h2 id="prepare">Príprava kľúča alebo karty</h2>
+<p>„Pripraviť pre prehrávač…“ v ponuke Súbor všetko na kľúči alebo karte zmaže a pripraví ju pre prehrávač, napríklad novú alebo so súborovým systémom, ktorý Tidystick nevie zmeniť. Tidystick vypíše, čo pôjde preč, spýta sa pred začatím a tesne pred zmazaním počíta ešte raz; v niektorých prípadoch, napríklad pri jednotke, čo spúšťa počítač, pri jednotke s viacerými oddielmi, pri pevnom disku alebo pri takej, ktorú nevie prečítať, najprv požiada, aby ste napísali meno jednotky, alebo slovo TIDYSTICK, ak má meno znaky mimo západoeurópskych (napríklad č alebo grécke písmená). Jednotke tam môžete dať aj nové meno. Pod „Ďalšie možnosti“ sa dá pripraviť pre súbory nad 4 GB (exFAT), čo niektoré prehrávače neprečítajú. Bez toho dostane jednotka FAT32 (FAT16 pod 512 MiB). Jednotka nad 2 TiB sa pripraví len do tejto veľkosti.</p>
+<figure class="wide"><a class="zoom" href="../images/prepare-sk.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="../images/prepare-sk-dark.webp"><img src="../images/prepare-sk.webp" alt="Otázka Pripraviť pre prehrávač: všetko na jednotke sa vymaže, čo na nej je, nový názov, možnosť Ďalšie možnosti a tlačidlo Vymazať všetko" width="1267" height="570"></picture></a><figcaption>Otázka pred prípravou kľúča: čo sa vymaže a názov, ktorý treba napísať pre istotu.</figcaption></figure>
+
+<h2 id="rename-drive">Premenovanie jednotky</h2>
+<p>Meno kľúča alebo karty je to, čo preň ukazuje počítač a mnoho prehrávačov. „Premenovať jednotku…“ v ponuke Súbor ho zmení a súbory nechá ako sú. Funguje na jednotke s FAT alebo exFAT, čo je otvorená a nespúšťa počítač; na chvíľu sa zatvorí a znova otvorí. FAT meno má najviac 11 veľkých písmen, číslic a znakov, čo FAT dovoľuje (malé písmená a mäkčene sa zmenia na veľké písmená bez mäkčeňov); exFAT meno najviac 11 znakov akéhokoľvek písma.</p>
+<figure class="wide"><a class="zoom" href="../images/rename-sk.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="../images/rename-sk-dark.webp"><img src="../images/rename-sk.webp" alt="Otázka Premenovať jednotku: terajší názov, pole pre nový názov a tlačidlá Premenovať a Zrušiť" width="1267" height="570"></picture></a><figcaption>Otázka Premenovať jednotku.</figcaption></figure>
+
+<h2 id="details">Podrobnosti o kľúči alebo karte</h2>
+<p>Tlačidlo vedľa výberu jednotky a „Podrobnosti o kľúči alebo karte…“ v ponuke Súbor otvoria okno s textom na výber o vybranej jednotke: jej oddiely, súborové systémy, rýchlosť USB, voľby otvorenia a sériové číslo; pri otvorenej jednotke aj čo je na nej, počty podľa prípon, kôš, pri každom priečinku, koľko položiek treba najmenej presunúť, aby bol v poradí, a či spúšťa počítač. Nič sa na jednotku nezapisuje a nevysúva sa. Tlačidlo na kopírovanie skopíruje text bez sériového čísla.</p>
+
+<h2 id="locked">Keď Tidystick kľúč alebo kartu neponúkne</h2>
+<p>Tidystick na svojej stránke povie, prečo kľúč alebo kartu necháva tak, ako je: čo spúšťa počítač, čo je zamknuté proti zápisu, čo je chránené heslom, čo má súborový systém, ktorý nevie zmeniť, alebo čo sa nedá prečítať. Použite iný kľúč alebo kartu. Zámok proti zápisu treba najprv odomknúť, posuvníkom alebo prepínačom. Na kľúč alebo kartu, z ktorej sa spúšťa počítač, sa nikdy nezapisuje; presun, po ktorom by sa z nich počítač spúšťal, Tidystick odmietne a povie prečo. Ak kľúč alebo karta spúšťa počítač, je chránená heslom, má nezmeniteľný súborový systém alebo je poškodená, Tidystick ponúkne aj „Pripraviť pre prehrávač…“, čo všetko na nej zmaže. Ak je kľúč alebo karta zaneprázdnená iným programom, zavrite okná, čo ich súbory ukazujú, a stlačte „Načítať znova“.</p>
+<p>Neponúkne sa ani kľúč, ktorý sa hlási ako pevný disk: prázdna stránka povie „Nezobrazuje sa, lebo to môže byť externý disk“. Zapnite „Zobraziť externé disky“ v ponuke Súbor a vyberte ho hore.</p>
+<figure class="wide"><a class="zoom" href="../images/locked-sk.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="../images/locked-sk-dark.webp"><img src="../images/locked-sk.webp" alt="Okno Tidystick s kľúčom, z ktorého sa spúšťa počítač: zámka, slová o tom, že kľúč zostane bez zmeny, a prečo, a tlačidlo Pripraviť pre prehrávač" width="1267" height="570"></picture></a><figcaption>Kľúč, z ktorého sa spúšťa počítač: Tidystick povie, prečo ho nechá tak.</figcaption></figure>
+
+<h2 id="language">Jazyk</h2>
+<p>Tidystick zobrazuje texty v jazyku, na ktorý je nastavený váš systém (nastavenie jazyka pracovnej plochy alebo premenné LANGUAGE, LC_ALL, LC_MESSAGES a LANG). Angličtina, slovenčina a nemčina sú zabudované; pre každý iný jazyk Tidystick ukáže angličtinu, rovnako ako keď je systém nastavený na C alebo POSIX. Ponuka jazykov nie je; na jedno spustenie v inom jazyku zadajte v termináli LANGUAGE=sk tidystick (de pre nemčinu, en pre angličtinu).</p>
+
+<h2 id="privacy">Súkromie</h2>
+<p>Tidystick pracuje offline, nezbiera nijaké údaje a nič nikam neposiela; len jeho príručka je na webovej stránke. Podrobne:</p>
+<ul>
+<li>Nepripája sa nikam: nemá kontrolu aktualizácií, hlásenie o používaní ani hlásenie o páde a neobsahuje vlastný sieťový kód. Náhľadu zvuku dáva len súbory z vášho počítača. Zvukové súbory na vašom počítači prevádza program ffmpeg, ktorý smie otvoriť len prevádzaný súbor.</li>
+<li>Pamätá si len veľkosť a polohu okna, šírky a poradie stĺpcov, hlasitosť náhľadu a nastavenia prevodu, v súbore ~/.config/tidystick/tidystick.conf; nič o vašich jednotkách alebo súboroch.</li>
+<li>Nezapisuje nijaký súbor záznamu; hlásenia, ak nejaké sú, idú do terminálu, z ktorého sa spustil, alebo pri spustení zo spúšťača do vlastného záznamu relácie, ktorý patrí systému.</li>
+<li>Prevedené zvukové súbory čakajú v priečinku ~/.cache/tidystick, kým ich zápis neskopíruje na kľúč; zápis priečinok odstráni, keď skončí, aj keď sa zastaví alebo zlyhá, a priečinok, ktorý nechal násilne ukončený zápis, zmizne pri ďalšom zápise. Zvukový súbor vo vašom počítači sa nikdy nezmení.</li>
+<li>Nezanecháva na kľúči nič vlastné: zápis odstráni svoje pracovné priečinky. Prerušený zápis ich nechá na kľúči, kým ho ďalší „Zapísať“ nedokončí.</li>
+<li>Číta len kľúč alebo kartu, ktorá je otvorená v okne (tá, ktorú zapojíte, sa otvorí sama), a súbory a priečinky, ktoré pridáte, a nikdy neprehľadáva zvyšok počítača; zoznam jednotiek berie z vlastných informácií systému o nich. Názvy číta zo samotných súborov, na vašom počítači, bez vyhľadávania na internete.</li>
+<li>Tlačidlo na kopírovanie v okne podrobností vynecháva sériové číslo. Kópia stále obsahuje názov jednotky, ID zväzku a priečinok, v ktorom je jednotka otvorená; jeho cesta zvyčajne obsahuje vaše prihlasovacie meno. Uvádza aj cesty najviac piatich priečinkov na jednotke, ktoré nie sú v poradí.</li>
+<li>Príručka je na webovej stránke Tidysticku. Pomocník > Príručka, Pomocník > Webová stránka a adresa v Pomocník > O programe Tidystick otvoria webovú stránku vo vašom prehliadači, len keď ich zvolíte; program sám nič nesťahuje a text ani obrázky príručky neodkazujú na nič na iných serveroch.</li>
+<li>Balík programu pridá podpísané úložisko Tidystick s jeho kľúčom, takže systém sťahuje aktualizácie Tidysticku spolu so svojimi a overuje ich podpis. Nepridá vlastnú službu ani plánovanú úlohu; keď systém hľadá aktualizácie, sám alebo na vašu žiadosť, opýta sa aj webovej stránky Tidysticku, tak ako svojich ďalších zdrojov, a odstránenie Tidysticku odstráni aj úložisko. Zmazanie súboru alebo sekcie úložiska platí len do ďalšej aktualizácie Tidysticku, ktorá ho obnoví. Vypnuté zostane vo Fedore a Arch Linuxe vypnuté; v Debiane a Ubuntu aj to platí len do ďalšej aktualizácie.</li>
+<li>Časti pracovnej plochy sú jej vlastné: výberové okno „Pridať súbory…“ a „Pridať priečinok…“ si môže pamätať naposledy použité priečinky, zvukové a grafické knižnice systému si môžu držať vlastné vyrovnávacie pamäte vo vašom domovskom priečinku a otázku na heslo kladie systém. Tidystick sám si z toho nič nenecháva.</li>
+</ul>
+
+<h2 id="keys">Klávesy</h2>
+<table>
+<tr><td>F1</td><td>Otvorí túto príručku</td></tr>
+<tr><td>Ctrl+Return</td><td>Zapísať</td></tr>
+<tr><td>Ctrl+O</td><td>Pridať súbory…</td></tr>
+<tr><td>F5</td><td>Načítať znova</td></tr>
+<tr><td>Alt+K</td><td>Prejsť na výber kľúča alebo karty</td></tr>
+<tr><td>F2</td><td>Premenovať vybranú položku</td></tr>
+<tr><td>Del</td><td>Zmazať vybrané položky (označí ich)</td></tr>
+<tr><td>Alt+šípka hore, Alt+šípka dole</td><td>Presunúť vybrané položky hore, dole</td></tr>
+<tr><td>Shift+šípka hore, Shift+šípka dole, Shift+klik, Ctrl+klik</td><td>Vybrať viac položiek</td></tr>
+<tr><td>Ctrl+Z, Ctrl+Shift+Z</td><td>Vrátiť, zopakovať</td></tr>
+<tr><td>Ctrl+Q</td><td>Ukončiť</td></tr>
+</table>
+<p>V lište ponúk je aj Pomocník > Príručka (táto príručka), Pomocník > Webová stránka a Pomocník > O programe Tidystick (verzia, história verzií, autorské práva a licencia).</p>
+</main>
+</body>
+</html>

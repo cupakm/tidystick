@@ -1,0 +1,4 @@
+# SPDX-FileCopyrightText: 2026 Marek Cupak
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Tidystick's repository, from the tidystick package.
+Server = @TIDYSTICK_REPOSITORY_URL@/arch/$arch

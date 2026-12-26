@@ -1,0 +1,7 @@
+tidystick (@PROJECT_VERSION@-@TIDYSTICK_PACKAGE_RELEASE@) unstable; urgency=low
+
+@TIDYSTICK_NOTES_DEB@
+  * The source of this release:
+    @TIDYSTICK_SOURCE_URL@
+
+ -- @TIDYSTICK_MAINTAINER@  @TIDYSTICK_PACKAGE_DATE@

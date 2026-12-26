@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: 2026 Marek Cupak
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Tidystick's repository for @TIDYSTICK_REPOSITORY_SUITE@, from the tidystick package: apt takes its packages
+# only with a good signature of the key beside it.
+Types: deb
+URIs: @TIDYSTICK_REPOSITORY_URL@/deb
+Suites: @TIDYSTICK_REPOSITORY_SUITE@
+Components: main
+Architectures: amd64
+Signed-By: @TIDYSTICK_REPOSITORY_KEYRING@
