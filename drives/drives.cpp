@@ -62,6 +62,8 @@ constexpr int most_settling_tries = 3;
 constexpr auto object_manager = "org.freedesktop.DBus.ObjectManager"_L1;
 constexpr auto properties = "org.freedesktop.DBus.Properties"_L1;
 constexpr auto error_prefix = "org.freedesktop.UDisks2.Error."_L1;
+// The type Block.Format is given to leave no file system.
+constexpr auto empty_name = "empty"_L1;
 
 std::optional<qint64> space_at(const QString& mount_point) {
     const QByteArray place = QFile::encodeName(mount_point);
@@ -126,6 +128,16 @@ DriveError meaning_of(const QDBusError& error) {
         return DriveError::other_user;
     }
     return DriveError::failed;
+}
+
+// The meaning once the old contents are gone: none of the errors that promise the opposite.
+DriveError meaning_after_loss(const QDBusError& error) {
+    const DriveError meaning = meaning_of(error);
+    // Not "a || b ? meaning : failed": GCC 14.2 (Debian 13) turns that condition round here from -O2 on.
+    if (meaning == DriveError::gone) {
+        return DriveError::gone;
+    }
+    return meaning == DriveError::no_service ? DriveError::no_service : DriveError::failed;
 }
 
 // UDisks is there but took too long.
@@ -371,7 +383,11 @@ private:
     void open_answer(const QString& id, const QString& mount_point, bool open);
     void prepare_found(const Drive& seen, const FoundDrive& found, const Preparation& preparation);
     void erase(const Drive& seen, const FoundDrive& found, const Preparation& preparation);
+    void make_table(const FoundDrive& found, const Preparation& preparation, bool contents_gone);
     void make_partition(const FoundDrive& found, const Preparation& preparation);
+    // with_drive() for a prepare that has changed the drive: another card may be in the reader by now, also under the
+    // same id.
+    void with_same_medium(const FoundDrive& before, FoundJob job);
     void finish_prepare(const QString& id);
     void rename_found(const Drive& seen, const FoundDrive& found, const QString& label);
     void set_label(const Drive& seen, const FoundDrive& found, const QString& label);
@@ -1176,21 +1192,57 @@ void DrivesPrivate::erase(const Drive& seen, const FoundDrive& found, const Prep
         return;
     }
     erasing.insert(id);
-    const QDBusMessage call =
-        call_to(found.whole_path, udisks::block, u"Format"_s, {QString(mbr_table_name), options()});
-    send(call, [this, id, preparation, disk_sequence = found.drive.disk_sequence](const QDBusMessage& answer) {
-        if (answer.type() == QDBusMessage::ErrorMessage) {
-            fail_after_read(id, &Drives::prepare_failed, meaning_of(QDBusError(answer)));
-            return;
+    if (found.start_path.isEmpty()) {
+        make_table(found, preparation, false);
+        return;
+    }
+    // The new partition starts where this one does, so it would show the old file system until UDisks has wiped it: the
+    // desktop opens that at once, and UDisks then fails as the partition is in use.
+    const QDBusMessage call = call_to(found.start_path, udisks::block, u"Format"_s, {QString(empty_name), options()});
+    send(call, [this, id, preparation, found](const QDBusMessage& answer) {
+        const bool wiped = answer.type() != QDBusMessage::ErrorMessage;
+        if (!wiped) {
+            const DriveError error = meaning_of(QDBusError(answer));
+            // One that cannot be wiped is no reason to stop: the new table may still go through.
+            if (error != DriveError::failed) {
+                fail_after_read(id, &Drives::prepare_failed, error);
+                return;
+            }
         }
-        // Another card may be in the reader by now, also under the same id.
-        with_drive(id, &Drives::prepare_failed, [this, id, preparation, disk_sequence](const FoundDrive& now) {
-            if (now.drive.disk_sequence != disk_sequence) {
+        with_same_medium(found, [this, id, preparation, wiped](const FoundDrive& now) {
+            // The wiped one shows none: another card, also where the kernel counts no media.
+            if (wiped && !now.start_path.isEmpty()) {
                 fail(id, &Drives::prepare_failed, DriveError::gone);
                 return;
             }
-            make_partition(now, preparation);
+            make_table(now, preparation, true);
         });
+    });
+}
+
+void DrivesPrivate::with_same_medium(const FoundDrive& before, FoundJob job) {
+    const QString id = before.drive.id;
+    with_drive(id, &Drives::prepare_failed,
+               [this, id, disk_sequence = before.drive.disk_sequence, job = std::move(job)](const FoundDrive& now) {
+                   if (now.drive.disk_sequence != disk_sequence) {
+                       fail(id, &Drives::prepare_failed, DriveError::gone);
+                       return;
+                   }
+                   job(now);
+               });
+}
+
+void DrivesPrivate::make_table(const FoundDrive& found, const Preparation& preparation, bool contents_gone) {
+    const QDBusMessage call =
+        call_to(found.whole_path, udisks::block, u"Format"_s, {QString(mbr_table_name), options()});
+    send(call, [this, preparation, found, contents_gone](const QDBusMessage& answer) {
+        if (answer.type() == QDBusMessage::ErrorMessage) {
+            const QDBusError error(answer);
+            fail_after_read(found.drive.id, &Drives::prepare_failed,
+                            contents_gone ? meaning_after_loss(error) : meaning_of(error));
+            return;
+        }
+        with_same_medium(found, [this, preparation](const FoundDrive& now) { make_partition(now, preparation); });
     });
 }
 
@@ -1210,10 +1262,7 @@ void DrivesPrivate::make_partition(const FoundDrive& found, const Preparation& p
             finish_prepare(id);
             return;
         }
-        // The old contents are gone already, so none of the errors that promise the opposite.
-        const DriveError error = meaning_of(QDBusError(answer));
-        const bool keeps_its_meaning = error == DriveError::gone || error == DriveError::no_service;
-        fail_after_read(id, &Drives::prepare_failed, keeps_its_meaning ? error : DriveError::failed);
+        fail_after_read(id, &Drives::prepare_failed, meaning_after_loss(QDBusError(answer)));
     });
 }
 

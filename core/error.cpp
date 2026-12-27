@@ -90,8 +90,8 @@ QString message(const Error& error) {
                                                    "again."))
             .arg(name);
     case ErrorKind::name_needed:
-        return text(QT_TRANSLATE_NOOP("tidystick", "Tidystick needs the name %1 for itself while it copies. Give the "
-                                                   "folder called so another name and try again."))
+        return text(QT_TRANSLATE_NOOP("tidystick", "Tidystick needs the name %1 for itself while it copies. Rename "
+                                                   "the file or folder called that and try again."))
             .arg(name);
     case ErrorKind::work_folder_name:
         return text(QT_TRANSLATE_NOOP("tidystick", "The file %1 has a name that Tidystick needs for itself while it sets "

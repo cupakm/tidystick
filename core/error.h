@@ -22,7 +22,7 @@ enum class ErrorKind {
     no_space_for_files,
     file_too_large,   // FAT holds no file of 4 GiB or more
     name_taken,       // an interrupted run's entry cannot come back
-    name_needed,      // a folder of the user has the name of the copy folder
+    name_needed,      // a file or folder of the user has the name of the copy folder
     work_folder_name, // a file, not a folder, has the name of a work folder
     same_names,       // two entries of one folder with one name
     order_not_set,    // the folder whose order it is, by its path from the drive's top; empty for the top folder

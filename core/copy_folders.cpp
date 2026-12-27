@@ -16,6 +16,7 @@
 #include <span>
 #include <ranges>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <utility>
 
@@ -50,9 +51,24 @@ bool is_folder(const fs::path& path) {
     return status && S_ISDIR(status->st_mode);
 }
 
+// Whether another drive than that one is mounted on the entry: it is then none of ours, whatever it holds.
+bool is_on_other_drive(const fs::path& entry, dev_t device) {
+    const auto status = status_at(entry);
+    return status && status->st_dev != device;
+}
+
+bool is_folder_of_this_drive(const fs::path& path) {
+    return is_folder(path) && !is_on_other_drive(path, device_of(path.parent_path()));
+}
+
 bool is_mark(const fs::path& path) {
     const auto status = status_of_file(path);
     return status && status->st_size == 0;
+}
+
+bool is_mark_of_whole(const fs::path& path) {
+    const auto status = status_of_file(path);
+    return status && status->st_size == 0 && status->st_mtim.tv_sec > time_between;
 }
 
 void set_time(const fs::path& mark, std::int64_t time) {
@@ -81,19 +97,33 @@ void sync(const fs::path& path) {
     }
 }
 
-// Folders before what is in them.
+// Folders before what is in them; of one that another drive is mounted on only itself.
 std::vector<fs::directory_entry> all_in(const fs::path& folder) {
-    return {fs::recursive_directory_iterator(folder), fs::recursive_directory_iterator()};
+    const dev_t device = device_of(folder);
+    std::vector<fs::directory_entry> found;
+    for (fs::recursive_directory_iterator entry(folder); entry != fs::recursive_directory_iterator(); ++entry) {
+        if (is_on_other_drive(entry->path(), device)) {
+            entry.disable_recursion_pending();
+        }
+        found.push_back(*entry);
+    }
+    return found;
 }
 
-// Removes it with all in it, the mark after the rest. On exFAT a pull amid the writing of a name can leave a part of it
-// that no listing shows and no call removes, and the folder with it: it stays with its mark, to be used again.
+// Removes it with all in it, the mark after the rest. What another drive is mounted on stays, and the folder with it. On
+// exFAT a pull amid the writing of a name can leave a part of it that no listing shows and no call removes, and the folder
+// with it: it stays with its mark, to be used again.
 void remove_ours(const fs::path& folder) {
     const fs::path mark = folder / folder_mark;
+    const dev_t device = device_of(folder);
     Removals removals;
     bool all = true;
     for (const fs::directory_entry& entry : all_in(folder) | std::views::reverse) {
         if (entry.path() == mark) {
+            continue;
+        }
+        if (is_on_other_drive(entry.path(), device)) {
+            all = false;
             continue;
         }
         try {
@@ -122,21 +152,70 @@ void remove_ours(const fs::path& folder) {
     }
 }
 
+// It holds two files at most, the copy and the mark. A folder called like one of them is the user's, with all in it.
 bool is_copy_folder(const fs::path& path) {
-    return is_folder(path) && std::ranges::all_of(names_in(path), [](const std::string& name) {
-        return is_own_name(name, unfinished_copy) || is_own_name(name, folder_mark);
+    return is_folder_of_this_drive(path) && std::ranges::all_of(names_in(path), [&path](const std::string& name) {
+        const fs::path entry = path / name;
+        return !is_on_other_drive(entry, device_of(path)) && (is_unfinished_copy(entry) || is_folder_mark(entry));
     });
 }
 
 // More than a mark or folders without a file: nothing is lost with those.
 bool holds_a_copy(const fs::path& folder) {
     return std::ranges::any_of(all_in(folder), [](const fs::directory_entry& entry) {
-        return !entry.is_directory() && !is_own_name(entry.path().filename().string(), folder_mark);
+        return !entry.is_directory() && !is_folder_mark(entry.path());
     });
 }
 
+// By its mark, whatever else it holds.
+bool is_marked_for_rescue(const fs::path& path) {
+    return is_folder_of_this_drive(path) && (is_mark(path / folder_mark) || fs::is_empty(path));
+}
+
+// Whether an entry of a rescue folder that is not whole is worth nothing: a folder, a mark, what filled the clusters of
+// TIDYSTK.TMP, or a copy. A copy has its file at the same path below one of `tops`, and is never longer; its bytes tell
+// nothing, as a pull may leave anything in it. Any other file is the user's.
+bool is_worthless(const fs::path& entry, const fs::path& folder, const std::vector<fs::path>& tops) {
+    const dev_t device = device_of(folder);
+    if (is_on_other_drive(entry, device)) {
+        return false;
+    }
+    if (is_folder(entry) || is_folder_mark(entry)) {
+        return true;
+    }
+    const auto status = status_of_file(entry);
+    if (!status) {
+        return false;
+    }
+    const fs::path place = entry.lexically_relative(folder);
+    return is_own_name(place.string(), unfinished_copy) || std::ranges::any_of(tops, [&](const fs::path& top) {
+               const auto original = status_of_file(top / place);
+               return original && original->st_dev == device && original->st_size >= status->st_size;
+           });
+}
+
+// The files of one that is whole are listed at their places. One that is not is hidden and goes, so nothing of the user's
+// may be in it: the folder is then the user's.
 bool is_rescue_folder(const fs::path& path) {
-    return is_folder(path) && (is_mark(path / folder_mark) || fs::is_empty(path));
+    if (!is_marked_for_rescue(path)) {
+        return false;
+    }
+    if (is_mark_of_whole(path / folder_mark)) {
+        return true;
+    }
+    // Once the old files go, the copies in the other rescue folder are all there is of them.
+    std::vector<fs::path> tops{path.parent_path()};
+    for (const char* name : rescue_folders) {
+        const fs::path other = path.parent_path() / name;
+        if (is_marked_for_rescue(other) && is_mark_of_whole(other / folder_mark)) {
+            // A file of this folder was rescued into that one: this one had been listed, as the user's.
+            if (is_folder(other / path.filename())) {
+                return false;
+            }
+            tops.push_back(other);
+        }
+    }
+    return std::ranges::all_of(all_in(path), [&](const fs::directory_entry& entry) { return is_worthless(entry.path(), path, tops); });
 }
 
 std::vector<fs::path> rescue_folders_on(const fs::path& root) {
@@ -206,6 +285,14 @@ bool same_date(std::int64_t left, std::int64_t right) {
 
 bool is_unfinished_copy(const fs::path& entry) {
     return is_own_name(entry.filename().string(), unfinished_copy) && status_of_file(entry).has_value();
+}
+
+bool contains_own_name(const Names& names, std::string_view own) {
+    return std::ranges::any_of(names, [own](const std::string& name) { return is_own_name(name, own); });
+}
+
+bool is_folder_mark(const fs::path& entry) {
+    return is_own_name(entry.filename().string(), folder_mark) && is_mark(entry);
 }
 
 bool is_left_by_copying(const fs::path& entry) {
@@ -278,8 +365,17 @@ void RescueFolder::make_folders_for(const fs::path& file) const {
 }
 
 bool RescueFolder::is_whole() const {
-    const auto mark = status_of_file(m_mark);
-    return mark && mark->st_size == 0 && mark->st_mtim.tv_sec > time_between;
+    return is_mark_of_whole(m_mark);
+}
+
+std::optional<fs::path> RescueFolder::other_drive_inside() const {
+    const dev_t device = device_of(m_folder);
+    for (const fs::directory_entry& entry : all_in(m_folder)) {
+        if (is_on_other_drive(entry.path(), device)) {
+            return entry.path();
+        }
+    }
+    return std::nullopt;
 }
 
 void RescueFolder::mark_whole() const {
@@ -316,10 +412,12 @@ std::uintmax_t clusters_of_worthless_copies(const fs::path& root, std::uintmax_t
     return clusters;
 }
 
-void remove_worthless_copies(const fs::path& root) {
-    CopyFolder(root).remove();
+void remove_worthless_copies(const fs::path& root, const Names& listed) {
+    if (!contains_own_name(listed, copy_folder)) {
+        CopyFolder(root).remove();
+    }
     for (const fs::path& path : rescue_folders_on(root)) {
-        if (const RescueFolder folder(path); !folder.is_whole()) {
+        if (const RescueFolder folder(path); !folder.is_whole() && !contains_own_name(listed, path.filename().string())) {
             folder.remove();
         }
     }

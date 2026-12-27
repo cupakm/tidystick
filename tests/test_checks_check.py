@@ -25,8 +25,8 @@ TEST_PROGRAM_ENDING = "_test.cpp"
 CHECK = re.compile(
     r"\b(QVERIFY\w*|QCOMPARE\w*|QTRY_\w+|QFAIL|QTest::ignoreMessage|QTest::failOnWarning|qFatal)\s*\("
 )
-# What marks a header of a program run by hand, whose slots answer the window's questions rather than test: no test header, so a
-# test's call of the same name (their action(), which holds a qFatal) is not counted as checked by theirs.
+# What marks a header of a program that is run by hand and is no test: its functions are not counted as checks of a test that
+# calls one of the same name.
 HAND_RUN = "// test_checks: a hand run"
 # QtTest's own slots around the tests, which test nothing themselves.
 SET_UP_SLOTS = {"initTestCase", "initTestCase_data", "cleanupTestCase", "init", "cleanup"}

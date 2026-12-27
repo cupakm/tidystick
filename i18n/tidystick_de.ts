@@ -714,8 +714,8 @@
         <translation>%1 ließ sich nicht zurücklegen, weil der Name vergeben ist. Umbenennen und es erneut versuchen.</translation>
     </message>
     <message>
-        <source>Tidystick needs the name %1 for itself while it copies. Give the folder called so another name and try again.</source>
-        <translation>Tidystick braucht den Namen %1 beim Kopieren für sich. Dem so benannten Ordner einen anderen Namen geben und es erneut versuchen.</translation>
+        <source>Tidystick needs the name %1 for itself while it copies. Rename the file or folder called that and try again.</source>
+        <translation>Tidystick braucht den Namen %1 beim Kopieren für sich. Die Datei oder den Ordner dieses Namens umbenennen und es erneut versuchen.</translation>
     </message>
     <message>
         <source>The file %1 has a name that Tidystick needs for itself while it sets the order. Rename or remove that file in another program and try again.</source>

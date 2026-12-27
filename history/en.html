@@ -3,6 +3,11 @@ SPDX-FileCopyrightText: 2026 Marek Cupak
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <p>What changed in each release, newest first, with the day it was released.</p>
+<h3>1.2.8 (2026-12-27)</h3>
+<ul>
+<li>In rare cases a file you had put into one of Tidystick's own working folders on the stick (TIDYSTK3, TIDYSTK4 or TIDYSTK5) was not listed, and the next write deleted it. Such a file is now listed and stays, unless it cannot be told from an unfinished copy of a file on the stick.</li>
+<li>“Prepare for player…” could erase a stick or card and then fail when the desktop opened its old contents in the middle of it. Tidystick now has the old contents erased before the stick or card is set up anew.</li>
+</ul>
 <h3>1.2.7 (2026-12-26)</h3>
 <ul>
 <li>Tidystick has a new icon: the stick is still orange, now in metal, with the arrow and the list lit up in it.</li>
@@ -19,7 +24,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 <li>Pulling out the stick or card while files were copied or deleted could cost other files too, at once or at the next write. Copying and deleting no longer do that. Still keep it plugged in until the write has ended: unplugging can damage files, and the window now warns against it also while files are moved or deleted.</li>
 <li>A conversion that broke off, for example at a damaged place of the file, counted as done, and the original on the stick was deleted in favour of a copy with part of its sound missing. Each copy is now checked against the length its original states, an Ogg file of several songs song by song; when the check finds sound missing, the file is left out of the write and named, and the original stays. A WAV copy of 4 GB or more, which players may stop before its end, is no longer made either.</li>
 <li>A file on your computer that became shorter while it was being copied arrived cut short, and the file it replaced on the stick was deleted. The write now stops and names the file, and the old one stays.</li>
-<li>In rare cases “Prepare for player…” and “Rename drive…” could change another stick or card than the one chosen: when the drives were exchanged meanwhile and the system had not noticed yet or answered very late, or, when preparing, if the system took two sticks for one drive. They now act on the chosen one or stop, and two such sticks are listed each by itself.</li>
+<li>In rare cases “Prepare for player…” and “Rename drive…” could change another stick or card than the one chosen: when the drives were exchanged meanwhile and the system had not noticed yet or answered very late, or, when preparing, if the system took two sticks for one drive. They now check more carefully that it is still the chosen one, and stop if not; a card swapped in a card reader only about two seconds before may still go unnoticed. Two sticks that the system takes for one drive are now listed each by itself.</li>
 <li>A damaged name or folder on a stick or card is now told as damage, and “Prepare for player…” is offered. A stick the computer cannot open until it is restarted is no longer called damaged.</li>
 <li>When the system restarts its service for sticks and cards (UDisks), as an update does, the marked changes are kept while the stick stays plugged in; when that service had stopped, the list comes back by itself.</li>
 <li>Conversions: files that an interrupted write had not yet put back are converted too; titles and other tags of FLAC in Ogg files and of MP3 files with only an APE tag are kept; 24-bit files whose tags do not state their depth no longer become 16-bit. When the computer has too little free space for the converted files, or their folder cannot be written, the write says so and changes nothing on the stick. Ending Tidystick by force now ends the conversion too, which used to keep the stick busy.</li>

@@ -9,8 +9,6 @@ using namespace Qt::StringLiterals;
 namespace {
 
 constexpr qint64 mebibyte = 1024LL * 1024;
-// Where partitions start on every drive that comes with one.
-constexpr qint64 partition_start = mebibyte;
 // An MBR entry counts 512-byte sectors in 32 bits; the last whole mebibyte before that end.
 constexpr qint64 mbr_reach = (2LL * 1024 * 1024 * mebibyte) - mebibyte;
 // From here on mkfs.fat makes FAT32.

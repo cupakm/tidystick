@@ -47,6 +47,9 @@ inline constexpr qsizetype longest_label = 11;
 // (the invalid characters of exFAT specification 7.7.3, Table 35); at most 11 UTF-16 characters (7.3.2). May be empty.
 [[nodiscard]] QString fitted_label(const QString& text, FileSystemKind file_system);
 
+// Where the one partition starts, in bytes, as partitions do on every drive that comes with one.
+inline constexpr qint64 partition_start = 1024LL * 1024;
+
 // Where the one partition lies, in bytes, and its type in the MBR table.
 struct PreparedPartition {
     qint64 start = 0;

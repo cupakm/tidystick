@@ -9,11 +9,9 @@ Tidystick is a free Linux program that puts the files on a USB stick or SD card 
 
 ![The Tidystick window: the files of a stick in the order a player plays them, with titles, track numbers and lengths](help/images/stick-en.webp)
 
+Ready-made packages for Debian 13, Ubuntu 26.04, Fedora 44 and Arch Linux are on the [download page](https://tidystick.marekcupak.com/download/). They add Tidystick's signed repository, so updates come with those of your system.
+
 It also renames, numbers, deletes, plays and converts files, and prepares a stick or card for a player. The [manual](https://tidystick.marekcupak.com/manual/) shows how. The window is in English, Slovak and German.
-
-## Install
-
-Packages for Debian 13, Ubuntu 26.04, Fedora 44 and Arch Linux are on the [download page](https://tidystick.marekcupak.com/download/). They add Tidystick's signed repository, so updates come with those of your system.
 
 ## Build
 

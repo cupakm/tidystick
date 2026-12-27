@@ -608,7 +608,14 @@ private:
         }
         drive.marked_active =
             std::ranges::any_of(partitions, [&](const Block* part) { return is_active(whole, *part); });
-        add_layout(result.details, whole, partitions_of(whole, true), shown);
+        const QList<const Block*> all_partitions = partitions_of(whole, true);
+        add_layout(result.details, whole, all_partitions, shown);
+        const auto at_start = std::ranges::find_if(all_partitions, [](const Block* part) {
+            return part->get<qint64>(udisks::partition, "Offset") == partition_start && !part->file_system().isEmpty();
+        });
+        if (at_start != all_partitions.end()) {
+            result.start_path = (*at_start)->path;
+        }
         const Verdict verdict = judge(whole, partitions, shown, drive, mounted.value(drive.mount_point).read_only());
         drive.state = verdict.state;
         drive.reason = verdict.reason;

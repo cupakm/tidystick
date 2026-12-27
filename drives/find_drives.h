@@ -57,6 +57,8 @@ struct FoundDrive {
     QString drive_path;
     QString whole_path;
     QString files_path;
+    // The partition with a file system that starts where prepare() puts the new one (may be none).
+    QString start_path;
     // The block objects of the drive mounted now, those inside an opened encrypted part among them, and the encrypted
     // parts open now.
     QList<QString> mounted_paths;

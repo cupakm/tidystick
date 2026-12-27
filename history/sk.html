@@ -3,6 +3,11 @@ SPDX-FileCopyrightText: 2026 Marek Cupak
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <p>Čo sa v ktorom vydaní zmenilo, od najnovšieho, s dňom vydania.</p>
+<h3>1.2.8 (2026-12-27)</h3>
+<ul>
+<li>V zriedkavých prípadoch sa súbor, ktorý ste vložili do niektorého z vlastných pracovných priečinkov Tidysticku na kľúči (TIDYSTK3, TIDYSTK4 alebo TIDYSTK5), v zozname neukázal a ďalší zápis ho zmazal. Taký súbor sa teraz v zozname ukáže a zostane, okrem prípadu, keď sa nedá odlíšiť od nedokončenej kópie súboru z kľúča.</li>
+<li>„Pripraviť pre prehrávač…“ mohlo kľúč alebo kartu vymazať a potom zlyhať, keď pracovná plocha počas toho otvorila ich starý obsah. Tidystick teraz dá starý obsah vymazať skôr, než kľúč alebo kartu nanovo pripraví.</li>
+</ul>
 <h3>1.2.7 (2026-12-26)</h3>
 <ul>
 <li>Tidystick má novú ikonu: kľúč je stále oranžový, teraz z kovu, a šípka so zoznamom v ňom svietia.</li>
@@ -19,7 +24,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 <li>Vytiahnutie kľúča alebo karty počas kopírovania alebo mazania mohlo pripraviť aj o iné súbory, hneď alebo pri ďalšom zápise. Kopírovanie ani mazanie to už nespôsobia. Aj tak nechajte kľúč zapojený, kým sa zápis neskončí: vytiahnutie môže poškodiť súbory a okno teraz hovorí, že kľúč ešte nemáte vyťahovať, aj pri presúvaní a mazaní súborov.</li>
 <li>Prevod, ktorý sa prerušil, napríklad na poškodenom mieste súboru, sa považoval za hotový a originál na kľúči sa zmazal v prospech kópie, ktorej chýbala časť zvuku. Každá kópia sa teraz porovná s dĺžkou, ktorú udáva originál, a súbory Ogg z viacerých skladieb po skladbách; keď sa zistí, že zvuk chýba, súbor sa zo zápisu vynechá a vymenuje a originál zostane. Nevytvorí sa už ani kópia WAV so 4 GB a viac, ktorú prehrávače nemusia dohrať do konca.</li>
 <li>Súbor vo vašom počítači, ktorý sa počas kopírovania skrátil, prišiel na kľúč neúplný a súbor, ktorý tam nahrádzal, sa zmazal. Zápis sa teraz zastaví a uvedie názov súboru; starý súbor zostane.</li>
-<li>V zriedkavých prípadoch mohli „Pripraviť pre prehrávač…“ a „Premenovať jednotku…“ zmeniť iný kľúč alebo kartu než tú vybranú: keď sa jednotky medzitým vymenili a systém si to ešte nevšimol alebo odpovedal veľmi neskoro, alebo pri príprave, keď systém považoval dva kľúče za jednu jednotku. Teraz zmenia vybranú jednotku, alebo sa zastavia, a dva takéto kľúče sa ukážu každý zvlášť.</li>
+<li>V zriedkavých prípadoch mohli „Pripraviť pre prehrávač…“ a „Premenovať jednotku…“ zmeniť iný kľúč alebo kartu než tú vybranú: keď sa jednotky medzitým vymenili a systém si to ešte nevšimol alebo odpovedal veľmi neskoro, alebo pri príprave, keď systém považoval dva kľúče za jednu jednotku. Teraz dôkladnejšie overujú, či ide stále o vybranú jednotku, a ak nie, zastavia sa; kartu vymenenú v čítačke len asi dve sekundy predtým si však ešte nemusia všimnúť. Dva kľúče, ktoré systém považuje za jednu jednotku, sa teraz ukážu každý zvlášť.</li>
 <li>Poškodený názov alebo priečinok na kľúči či karte sa teraz ohlási ako poškodenie a ponúkne sa „Pripraviť pre prehrávač…“. Kľúč, ktorý počítač dokáže otvoriť až po reštarte, sa už neoznačuje za poškodený.</li>
 <li>Keď systém znova spustí svoju službu pre kľúče a karty (UDisks), napríklad pri aktualizácii, označené zmeny sa zachovajú, ak kľúč zostane zapojený; keď sa tá služba zastavila, zoznam sa vráti sám.</li>
 <li>Prevody: prevedú sa aj súbory, ktoré prerušený zápis ešte nevrátil na miesto; názvy a ďalšie tagy súborov FLAC v Ogg a súborov MP3, ktoré majú len tag APE, sa zachovajú; 24-bitové súbory, ktorých tagy neuvádzajú bitovú hĺbku, sa už nezmenia na 16-bitové. Keď má počítač primálo voľného miesta na prevedené súbory alebo sa do ich priečinka nedá zapisovať, zápis to povie a na kľúči nič nezmení. Keď Tidystick násilne ukončíte, skončí sa aj prevod, ktorý predtým nechával kľúč obsadený.</li>

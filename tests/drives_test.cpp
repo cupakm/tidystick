@@ -44,17 +44,17 @@ using namespace tidystick;
 namespace {
 
 constexpr qint64 stick_size = 15'623'782'400;
-constexpr qint64 card_size = 4'027'580'416;
+constexpr qint64 card_size = 4'000'000'000;
 constexpr qint64 partition_offset = 1'048'576;
 constexpr qint64 free_bytes = 123'456;
-constexpr quint64 plugged_in_at = 1'795'624'742'102'361;
+constexpr quint64 plugged_in_at = 1'800'000'000'000'000;
 // Where the fake udev records are, in the fake sysfs's folder, and the number of the USB device node they are named by
 // (major 189 is the kernel's usbdev).
 const QString udev_folder = u"udev"_s;
 constexpr unsigned usb_device_major = 189;
 constexpr unsigned usb_device_minor = 386;
 // How much later than its reader a card came.
-constexpr quint64 card_later = 87'633'263;
+constexpr quint64 card_later = 90'000'000;
 // A medium detected this much later than its device tells a reader (drives/find_drives.cpp, late_medium_microseconds).
 constexpr quint64 late_medium = 10'000'000;
 // "sdb", before a partition's number.
@@ -170,6 +170,8 @@ public:
     QHash<QString, bool> may_ask;
     // What CanFormat says there is no program for.
     QString missing_tool;
+    // The file systems a new table left on the disk, by where they start: what a new partition there shows.
+    QHash<quint64, QString> left_behind;
     // NOLINTEND(misc-non-private-member-variables-in-classes)
 
     // --- The computer's drives ---
@@ -283,15 +285,26 @@ public:
         });
     }
 
-    // An empty MBR table on the whole drive.
-    void erase(const QString& name) {
-        objects.removeIf([&name](const auto& entry) {
-            return entry.value().value(QLatin1StringView(udisks::partition)).value(u"Table"_s).template value<QDBusObjectPath>().path() ==
-                   block_path(name);
-        });
+    // Format with "empty": what holds no file system any more.
+    void wipe(const QString& name) {
         property(block_path(name), udisks::block, "IdType") = QString();
         property(block_path(name), udisks::block, "IdLabel") = QString();
         objects[QDBusObjectPath(block_path(name))].remove(QLatin1StringView(udisks::file_system));
+    }
+
+    // An empty MBR table on the whole drive.
+    void erase(const QString& name) {
+        left_behind.clear();
+        objects.removeIf([&name, this](const auto& entry) {
+            const QVariantMap partition = entry.value().value(QLatin1StringView(udisks::partition));
+            if (partition.value(u"Table"_s).template value<QDBusObjectPath>().path() != block_path(name)) {
+                return false;
+            }
+            left_behind.insert(partition.value(u"Offset"_s).toULongLong(),
+                               entry.value().value(QLatin1StringView(udisks::block)).value(u"IdType"_s).toString());
+            return true;
+        });
+        wipe(name);
         property(block_path(name), udisks::partition_table, "Type") = u"dos"_s;
     }
 
@@ -401,6 +414,18 @@ public:
             connection.send(message.createErrorReply(u"org.freedesktop.UDisks2.Error.DeviceBusy"_s, u"mounted"_s));
             return true;
         }
+        // The desktop opens the old file system that the new partition shows before UDisks has wiped it.
+        if (const QString left = left_behind.value(message.arguments().value(start_argument).toULongLong());
+            message.member() == "CreatePartitionAndFormat"_L1 && !left.isEmpty()) {
+            const QString drive = property(block_path(name), udisks::block, "Drive").value<QDBusObjectPath>().path();
+            add_partition(name + u'1', drive.section(u'/', -1), left);
+            set_mounted(name + u'1', {u"/media/me/OLD"_s});
+            connection.send(message.createErrorReply(
+                u"org.freedesktop.UDisks2.Error.Failed"_s,
+                u"Error wiping newly created partition: Failed to open the device: Device or resource busy"_s));
+            tell();
+            return true;
+        }
         QVariantList answer;
         if (message.member() == "Mount"_L1) {
             set_mounted(name, {u"/media/me/"_s + name});
@@ -415,6 +440,8 @@ public:
             eject_medium(name);
         } else if (message.member() == "SetLabel"_L1) {
             property(block_path(name), udisks::block, "IdLabel") = message.arguments().at(0).toString();
+        } else if (message.member() == "Format"_L1 && message.arguments().value(0).toString() == "empty"_L1) {
+            wipe(name);
         } else if (message.member() == "Format"_L1) {
             erase(name);
         } else if (message.member() == "CreatePartitionAndFormat"_L1) {
@@ -579,6 +606,13 @@ private slots:
     void preparing_one_the_system_uses_a_part_of();
     void preparing_fails_before_anything_is_lost_data();
     void preparing_fails_before_anything_is_lost();
+    void the_old_file_system_is_not_wiped_data();
+    void the_old_file_system_is_not_wiped();
+    void the_new_table_fails_after_the_old_file_system_went_data();
+    void the_new_table_fails_after_the_old_file_system_went();
+    void another_card_after_the_old_file_system_went();
+    void the_desktop_opens_the_new_partition_at_once_data();
+    void the_desktop_opens_the_new_partition_at_once();
     void preparing_fails_after_the_old_contents_went();
     void pulled_out_while_preparing();
     void the_other_of_two_sticks_is_not_prepared();
@@ -962,7 +996,7 @@ void DrivesTest::a_stick_without_a_label() {
     QCOMPARE(drive.reason, DriveReason::none);
 }
 
-// The properties of a real reader with a card in it.
+// A reader with no reader word in its name: the card's later time tells that it is one.
 void DrivesTest::a_card_in_a_reader_that_looks_like_a_stick() {
     fake->add_drive(u"reader"_s, {{u"Vendor"_s, u"Generic"_s},
                                   {u"Model"_s, u"STORAGE DEVICE"_s},
@@ -2622,8 +2656,9 @@ void DrivesTest::preparing() {
     const Drive seen = start().first();
     QTRY_COMPARE(drives->list().first().free_space, free_bytes);
     QVERIFY(prepare(seen, {.file_system = kind, .label = label}).first);
-    QCOMPARE(fake->calls, (QStringList{u"CanFormat Manager"_s, u"Unmount sdb2"_s, u"Unmount sdb1"_s, u"Format sdb"_s,
-                                       u"CreatePartitionAndFormat sdb"_s}));
+    QCOMPARE(fake->calls, (QStringList{u"CanFormat Manager"_s, u"Unmount sdb2"_s, u"Unmount sdb1"_s, u"Format sdb1"_s,
+                                       u"Format sdb"_s, u"CreatePartitionAndFormat sdb"_s}));
+    QCOMPARE(fake->arguments[u"Format sdb1"_s].value(0), u"empty"_s);
     QCOMPARE(fake->arguments[u"CanFormat Manager"_s], (QVariantList{file_system}));
     const QVariantList table = fake->arguments[u"Format sdb"_s];
     QCOMPARE(table.value(0), u"dos"_s);
@@ -2832,7 +2867,8 @@ void DrivesTest::preparing_while_the_list_stays_late_data() {
     add_moment_rows({{"before", {}},
                      {"after the question for the tool", {u"CanFormat Manager"_s}},
                      {"after the unmount", {u"CanFormat Manager"_s, u"Unmount sdb1"_s}},
-                     {"after the old table went", {u"CanFormat Manager"_s, u"Format sdb"_s}}});
+                     {"after the old file system went", {u"CanFormat Manager"_s, u"Format sdb1"_s}},
+                     {"after the old table went", {u"CanFormat Manager"_s, u"Format sdb1"_s, u"Format sdb"_s}}});
 }
 
 // Compared with the old list, another drive in the place of the one the user saw looks unchanged: it is not erased.
@@ -2846,7 +2882,7 @@ void DrivesTest::preparing_while_the_list_stays_late() {
     const Drive seen = start_with_one();
     swap_unseen_on(calls.isEmpty() ? QString() : calls.last(), late_lists);
     // The old contents are promised to be there only while they are.
-    const bool erased = calls.contains(u"Format sdb"_s);
+    const bool erased = calls.contains(u"Format sdb1"_s);
     QCOMPARE(prepare(seen), std::pair(false, erased ? DriveError::no_service : DriveError::untouched));
     QCOMPARE(fake->calls, calls);
     // And again: the failure ends the job, and the drive that is there now can be prepared.
@@ -2908,12 +2944,88 @@ void DrivesTest::preparing_fails_before_anything_is_lost() {
     QFETCH(const QString, name);
     QFETCH(const DriveError, meaning);
     fake->add_stick(u"sdb"_s);
+    fake->wipe(u"sdb1"_s);
     fake->errors[u"Format sdb"_s] = name;
     const Drive seen = start_with_one();
     QCOMPARE(prepare(seen), std::pair(false, meaning));
     QCOMPARE(fake->calls, (QStringList{u"CanFormat Manager"_s, u"Format sdb"_s}));
     fake->errors.clear();
     QVERIFY(prepare(seen).first);
+}
+
+void DrivesTest::the_old_file_system_is_not_wiped_data() {
+    preparing_fails_before_anything_is_lost_data();
+}
+
+// Refused, nothing is erased; a wipe that UDisks calls failed does not hold the prepare back.
+void DrivesTest::the_old_file_system_is_not_wiped() {
+    QFETCH(const QString, name);
+    QFETCH(const DriveError, meaning);
+    fake->add_stick(u"sdb"_s);
+    fake->errors[u"Format sdb1"_s] = name;
+    const Drive seen = start_with_one();
+    if (meaning == DriveError::failed) {
+        fake->effects[u"Format sdb1"_s] = [this] { fake->wipe(u"sdb1"_s); };
+        QVERIFY(prepare(seen).first);
+        return;
+    }
+    QCOMPARE(prepare(seen), std::pair(false, meaning));
+    QCOMPARE(fake->calls, (QStringList{u"CanFormat Manager"_s, u"Format sdb1"_s}));
+    fake->errors.clear();
+    QVERIFY(prepare(seen).first);
+}
+
+void DrivesTest::the_new_table_fails_after_the_old_file_system_went_data() {
+    preparing_fails_before_anything_is_lost_data();
+}
+
+// No error then promises that nothing was erased.
+void DrivesTest::the_new_table_fails_after_the_old_file_system_went() {
+    QFETCH(const QString, name);
+    QFETCH(const DriveError, meaning);
+    fake->add_stick(u"sdb"_s);
+    fake->errors[u"Format sdb"_s] = name;
+    const bool stays = meaning == DriveError::gone || meaning == DriveError::no_service;
+    QCOMPARE(prepare(start_with_one()), std::pair(false, stays ? meaning : DriveError::failed));
+    QCOMPARE(fake->calls, (QStringList{u"CanFormat Manager"_s, u"Format sdb1"_s, u"Format sdb"_s}));
+}
+
+// Without the kernel's number too: the wiped card shows no file system there.
+void DrivesTest::another_card_after_the_old_file_system_went() {
+    fake->add_stick(u"sdb"_s);
+    const Drive seen = start_with_one();
+    QCOMPARE(seen.disk_sequence, std::nullopt);
+    fake->effects[u"Format sdb1"_s] = [this] {
+        // Once the call is answered.
+        QTimer::singleShot(0, fake.get(), [this] { fake->add_partition(u"sdb1"_s, u"stick_sdb"_s, u"vfat"_s); });
+    };
+    QCOMPARE(prepare(seen), std::pair(false, DriveError::gone));
+    QCOMPARE(fake->calls, (QStringList{u"CanFormat Manager"_s, u"Format sdb1"_s}));
+}
+
+// UDisks' partition is made before it is wiped, so the desktop opens an old file system that starts at the same place,
+// and the new one fails as the partition is in use (seen on Debian 13 with GNOME).
+void DrivesTest::the_desktop_opens_the_new_partition_at_once_data() {
+    QTest::addColumn<QString>("file_system");
+    QTest::addColumn<quint64>("start");
+    constexpr quint64 elsewhere = 4 * partition_offset;
+    QTest::newRow("exFAT") << u"exfat"_s << quint64{partition_offset};
+    QTest::newRow("FAT32") << u"vfat"_s << quint64{partition_offset};
+    QTest::newRow("ext4") << u"ext4"_s << quint64{partition_offset};
+    QTest::newRow("another start") << u"exfat"_s << elsewhere;
+    QTest::newRow("no file system") << QString() << quint64{partition_offset};
+}
+
+void DrivesTest::the_desktop_opens_the_new_partition_at_once() {
+    QFETCH(const QString, file_system);
+    QFETCH(const quint64, start);
+    fake->add_drive(u"stick"_s);
+    fake->add_disk(u"sdb"_s, u"stick"_s);
+    fake->add_partition(u"sdb1"_s, u"stick"_s, file_system, {{u"Offset"_s, QVariant::fromValue(start)}});
+    QVERIFY(prepare(start_with_one(), {.file_system = FileSystemKind::exfat, .label = u"PLAYER"_s}).first);
+    const bool shows_through = start == partition_offset && !file_system.isEmpty();
+    QCOMPARE(fake->calls.contains(u"Format sdb1"_s), shows_through);
+    QCOMPARE(drives->list().first().label, u"PLAYER"_s);
 }
 
 void DrivesTest::preparing_fails_after_the_old_contents_went() {
@@ -2965,8 +3077,8 @@ void DrivesTest::the_second_of_two_sticks_taken_for_one_drive() {
     QVERIFY(mount(id).first);
     fake->calls.clear();
     QVERIFY(prepare(drives->list().last()).first);
-    QCOMPARE(fake->calls, (QStringList{u"CanFormat Manager"_s, u"Unmount sdc1"_s, u"Format sdc"_s,
-                                       u"CreatePartitionAndFormat sdc"_s}));
+    QCOMPARE(fake->calls, (QStringList{u"CanFormat Manager"_s, u"Unmount sdc1"_s, u"Format sdc1"_s,
+                                       u"Format sdc"_s, u"CreatePartitionAndFormat sdc"_s}));
     QVERIFY(mount(id).first);
     fake->calls.clear();
     QVERIFY(eject(id).first);
@@ -2979,7 +3091,9 @@ void DrivesTest::preparing_without_asking_the_user() {
     fake->set_mounted(u"sdb1"_s, {u"/media/me/STICK"_s});
     QVERIFY(prepare(start_quietly()).first);
     QCOMPARE(qdbus_cast<QVariantMap>(fake->arguments[u"Unmount sdb1"_s].value(0)), no_question);
-    QCOMPARE(qdbus_cast<QVariantMap>(fake->arguments[u"Format sdb"_s].value(table_options_argument)), no_question);
+    for (const auto& call : {u"Format sdb1"_s, u"Format sdb"_s}) {
+        QCOMPARE(qdbus_cast<QVariantMap>(fake->arguments[call].value(table_options_argument)), no_question);
+    }
     const QVariantList partition = fake->arguments[u"CreatePartitionAndFormat sdb"_s];
     QCOMPARE(qdbus_cast<QVariantMap>(partition.value(partition_options_argument)), no_question);
     QCOMPARE(qdbus_cast<QVariantMap>(partition.value(file_system_options_argument)), no_question);
@@ -3229,7 +3343,7 @@ void DrivesTest::renaming_while_the_list_stays_late() {
 
 void DrivesTest::work_that_is_done_while_the_list_stays_late_data() {
     add_moment_rows({{"ejected", {u"PowerOff stick_sdb"_s}},
-                     {"prepared", {u"CanFormat Manager"_s, u"Format sdb"_s, u"CreatePartitionAndFormat sdb"_s}},
+                     {"prepared", {u"CanFormat Manager"_s, u"Format sdb1"_s, u"Format sdb"_s, u"CreatePartitionAndFormat sdb"_s}},
                      {"renamed", {u"SetLabel sdb1"_s}}});
 }
 
@@ -3370,6 +3484,8 @@ void DrivesTest::a_swap_under_the_same_id_changes_nothing_data() {
             // The old contents went, so no word of nothing being erased; the new one is left alone.
             QTest::newRow(qPrintable(QLatin1StringView(kind.name) + u", card, prepare, after the old table went"_s))
                 << false << false << true << kind.other_volume << u"Format sdb"_s << DriveError::gone;
+            QTest::newRow(qPrintable(QLatin1StringView(kind.name) + u", card, prepare, after the old file system went"_s))
+                << false << false << true << kind.other_volume << u"Format sdb1"_s << DriveError::gone;
         }
     }
 }
@@ -3400,8 +3516,11 @@ void DrivesTest::a_swap_under_the_same_id_changes_nothing() {
     }
     QCOMPARE(renames ? rename(seen, u"NEW"_s) : prepare(seen), std::pair(false, error));
     QCOMPARE(drives->list().first().id, seen.id);
-    if (on_call != u"Format sdb"_s) {
+    if (!on_call.startsWith(u"Format"_s)) {
         QVERIFY(!erased_something());
+    }
+    if (on_call != u"Format sdb"_s) {
+        QVERIFY(!fake->calls.contains(u"Format sdb"_s));
     }
     QVERIFY(!fake->calls.contains(u"CreatePartitionAndFormat sdb"_s));
     QVERIFY(!fake->calls.contains(u"SetLabel sdb1"_s));

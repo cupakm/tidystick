@@ -75,6 +75,9 @@ public:
         if (m_conversions && read_contents(m_root, m_stop) != m_seen) {
             throw Refusal({ErrorKind::changed});
         }
+        for (const int entry : seen(top_entry).children) {
+            m_listed_in_top.push_back(seen(entry).name);
+        }
         list_wanted();
         find_sharers();
         check_other_drives();
@@ -90,7 +93,7 @@ public:
     // The counts of what check() did already.
     WriteCounts write() {
         report(WritePhase::moving);
-        remove_worthless_copies(m_root);
+        remove_worthless_copies(m_root, m_listed_in_top);
         if (m_leftover && !m_leftover_stays && leftover_goes_first()) {
             // Nothing that is kept is on its clusters, but for old files that a rescue folder holds. Nothing is written until
             // it is gone.
@@ -124,7 +127,7 @@ public:
         // Running out of space while the files are copied is about the files, wherever the call that found it was.
         try {
             copy_files();
-            m_copies.remove();
+            remove_copy_folder();
             if (!m_delete_after.empty()) {
                 // A file is deleted for its replacement only once that is on the drive, not in the system's memory.
                 write_back();
@@ -147,7 +150,7 @@ public:
     void tidy_up() noexcept {
         try {
             // A rescue folder that is whole stays for the next run.
-            remove_worthless_copies(m_root);
+            remove_worthless_copies(m_root, m_listed_in_top);
             // Once an old file may be gone its copy is all there is.
             if (!m_deleting_late) {
                 remove_parked_copies();
@@ -487,6 +490,12 @@ private:
     // folder whose order is not set, as that renames every entry in it. The folders it is in may move. Nothing comes into
     // it either: a copy there would cross drives and fail halfway, after the moves and first deletions ran.
     void check_other_drives() const {
+        // A rescue folder goes once its files are back in their places.
+        for (const RescueFolder& rescue : whole_rescue_folders(m_root)) {
+            if (const auto inside = rescue.other_drive_inside()) {
+                throw Refusal({ErrorKind::drive_inside_stays, path_from_top(m_root, *inside)});
+            }
+        }
         for (const auto& [on_drive, entry] : m_entry_of_seen) {
             if (!seen(on_drive).other_drive) {
                 continue;
@@ -1059,7 +1068,7 @@ private:
         for (const RescueFolder& folder : folders) {
             folder.remove();
         }
-        m_copies.remove();
+        remove_copy_folder();
         write_back();
     }
 
@@ -1075,6 +1084,13 @@ private:
         }
         m_dates_of_copies[on_drive] = status.st_mtim.tv_sec;
         Removals().remove(rescued, false);
+    }
+
+    // Not the user's, which the deletions may have emptied.
+    void remove_copy_folder() const {
+        if (!contains_own_name(m_listed_in_top, copy_folder)) {
+            m_copies.remove();
+        }
     }
 
     // Into the rescue folder and back.
@@ -1119,14 +1135,14 @@ private:
             removals.write_back();
         }
         // One that is not whole held clusters of TIDYSTK.TMP.
-        remove_worthless_copies(m_root);
+        remove_worthless_copies(m_root, m_listed_in_top);
         remove_leftover(leftover);
         if (rescue) {
             for (const int on_drive : files) {
                 bring_rescued_back(on_drive, rescue->path() / path_of(m_seen, on_drive), path_of_seen(on_drive));
             }
             rescue->remove();
-            m_copies.remove();
+            remove_copy_folder();
             write_back();
         }
     }
@@ -1140,7 +1156,8 @@ private:
         try {
             for (const char* name : rescue_folders) {
                 RescueFolder folder(m_root / name);
-                if (!folder.make()) {
+                // One of the user's may hold nothing any more that tells it from ours.
+                if (contains_own_name(m_listed_in_top, name) || !folder.make()) {
                     continue;
                 }
                 const std::string trial = trial_text();
@@ -1170,7 +1187,7 @@ private:
                 throw;
             }
         }
-        remove_worthless_copies(m_root);
+        remove_worthless_copies(m_root, m_listed_in_top);
         m_bytes_done = bytes_done;
         return std::nullopt;
     }
@@ -1399,6 +1416,8 @@ private:
     std::vector<std::size_t> m_turns;
     std::vector<std::uintmax_t> m_file_sizes;
     CopyFolder m_copies;
+    // What the reading showed in the top folder: a folder of our names among it is the user's to the end of the write.
+    Names m_listed_in_top;
     // TIDYSTK.TMP in the top folder, until it is removed.
     std::optional<LeftoverCopy> m_leftover;
     // It is not removed by this run.

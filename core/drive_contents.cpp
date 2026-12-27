@@ -64,7 +64,7 @@ private:
                 m_contents.unfinished = m_contents.unfinished || is_work_left_by_copying(place);
                 continue;
             }
-            if (only_rescued && is_own_name(name, folder_mark)) {
+            if (only_rescued && is_folder_mark(place)) {
                 continue;
             }
             const QString key = name_key(QFile::decodeName(name.c_str()));
@@ -103,7 +103,7 @@ private:
                 continue;
             }
             for (const std::string& name : names_in(inner)) {
-                if (!is_own_name(name, folder_mark)) {
+                if (!is_folder_mark(inner / name)) {
                     found.emplace(name_key(QFile::decodeName(name.c_str())), Rescued{.name = name, .place = inner / name});
                 }
             }

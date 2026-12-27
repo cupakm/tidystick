@@ -2377,6 +2377,232 @@ private slots:
         QCOMPARE(on_image::read_file(m_root / "song"), song);
     }
 
+    // The copy folder holds two files at most, the copy and an empty mark. Anything else under their names is the user's.
+    void a_copy_folder_that_holds_no_copy_is_the_user_s_data() {
+        QTest::addColumn<QString>("name");
+        QTest::addColumn<QString>("all");
+        QTest::newRow("folder called like the copy") << u"TIDYSTK.TMP/mine"_s << u"b a TIDYSTK3(TIDYSTK.TMP(mine))"_s;
+        QTest::newRow("folder called like the mark") << u"TIDYSTK.DAT/mine"_s << u"b a TIDYSTK3(TIDYSTK.DAT(mine))"_s;
+        QTest::newRow("file called like the mark") << u"TIDYSTK.DAT"_s << u"b a TIDYSTK3(TIDYSTK.DAT)"_s;
+    }
+
+    void a_copy_folder_that_holds_no_copy_is_the_user_s() {
+        QFETCH(const QString, name);
+        QFETCH(const QString, all);
+        make({"b", "a"});
+        const fs::path users = m_root / copy_folder / name.toStdString();
+        fs::create_directories(users.parent_path());
+        on_image::make_file(users, small);
+        const auto before = files_on(m_root);
+        Arrangement list = read();
+        const DriveContents seen = list.seen();
+        list.apply(list.sort(top_entry, SortKey::name));
+        const auto result = write_drive(m_root, list.seen(), list.plan(), no_report, {});
+        QVERIFY2(result, result ? "" : qPrintable(message(result.error())));
+        QCOMPARE(files_on(m_root), before);
+        QVERIFY(!seen.unfinished);
+        QCOMPARE(on_image::listed(seen), all);
+        list = read();
+        list.apply(list.add(Incoming{{source("new", small)}, {}}, top_entry, 0, DuplicatePolicy::leave_out));
+        QCOMPARE(failed(write_drive(m_root, list.seen(), list.plan(), no_report, {})), (Error{ErrorKind::name_needed, copy_folder}));
+        QCOMPARE(files_on(m_root), before);
+    }
+
+    void a_file_of_the_copy_folder_s_name_stops_a_copy() {
+        make({"a", copy_folder});
+        Arrangement list = read();
+        QCOMPARE(on_image::listed(list.seen()), u"a TIDYSTK3"_s);
+        list.apply(list.add(Incoming{{source("new", small)}, {}}, top_entry, 0, DuplicatePolicy::leave_out));
+        QCOMPARE(failed(write_drive(m_root, list.seen(), list.plan(), no_report, {})), (Error{ErrorKind::name_needed, copy_folder}));
+        QCOMPARE(read_contents(m_root), list.seen());
+    }
+
+    // An interrupted run left TIDYSTK4 before it was whole, and the user saved a file there since: no copy of a file of the
+    // drive, so the folder is listed and stays until that file is out of it.
+    void a_file_saved_among_copies_that_are_not_whole_stays_data() {
+        QTest::addColumn<QString>("name");
+        QTest::newRow("beside them") << u"mine"_s;
+        QTest::newRow("in a folder of theirs") << u"d/mine"_s;
+        QTest::newRow("in a folder of its own") << u"e/mine"_s;
+        QTest::newRow("larger than the file of its path") << u"d/song"_s;
+        QTest::newRow("in a folder called like the unfinished copy") << u"TIDYSTK.TMP/mine"_s;
+        QTest::newRow("called like a mark") << u"d/TIDYSTK.DAT"_s;
+    }
+
+    void a_file_saved_among_copies_that_are_not_whole_stays() {
+        QFETCH(const QString, name);
+        make({"b", "a", "d/", "d/song"});
+        const RescueFolder left(m_root / rescue_folders.front());
+        QVERIFY(left.make());
+        left.make_folders_for("d/song");
+        fs::copy_file(m_root / "a", left.path() / "a");
+        const fs::path users = left.path() / name.toStdString();
+        fs::create_directories(users.parent_path());
+        fs::remove(users);
+        on_image::make_file(users, small);
+        const auto before = files_on(m_root);
+        Arrangement list = read();
+        list.apply(list.sort(top_entry, SortKey::name));
+        const auto result = write_drive(m_root, list.seen(), list.plan(), no_report, {});
+        QVERIFY2(result, result ? "" : qPrintable(message(result.error())));
+        QCOMPARE(files_on(m_root), before);
+        QVERIFY(!list.seen().unfinished);
+        QVERIFY(find(list, u"TIDYSTK4"_s) != no_entry);
+        fs::remove(users);
+        QCOMPARE(on_image::listed(m_root), u"a b d(song)"_s);
+        list = read();
+        QVERIFY(write_drive(m_root, list.seen(), list.plan(), no_report, {}));
+        QVERIFY(!fs::exists(left.path()));
+    }
+
+    // A folder that was listed stays the user's to the end of the write, also once the deletions leave nothing in it but what
+    // could be ours.
+    void a_folder_of_our_names_emptied_by_the_write_is_not_ours_yet_data() {
+        QTest::addColumn<std::string>("folder");
+        QTest::addColumn<QString>("deleted");
+        QTest::addColumn<bool>("with_a_copy");
+        QTest::newRow("the file in the copy folder") << std::string(copy_folder) << u"mine"_s << false;
+        QTest::newRow("the file in a rescue folder") << std::string(rescue_folders.front()) << u"mine"_s << false;
+        QTest::newRow("the file beside a copy") << std::string(rescue_folders.front()) << u"mine"_s << true;
+        QTest::newRow("the rescue folder") << std::string(rescue_folders.front()) << u"TIDYSTK4"_s << false;
+        QTest::newRow("the rescue folder with a copy") << std::string(rescue_folders.front()) << u"TIDYSTK4"_s << true;
+    }
+
+    void a_folder_of_our_names_emptied_by_the_write_is_not_ours_yet() {
+        QFETCH(const std::string, folder);
+        QFETCH(const QString, deleted);
+        QFETCH(const bool, with_a_copy);
+        make({"b", "a"});
+        QVERIFY(RescueFolder(m_root / folder).make());
+        on_image::make_file(m_root / folder / "mine", small);
+        const std::string song = make_twins("song");
+        if (with_a_copy) {
+            on_image::make_file(m_root / folder / "song", megabyte);
+        }
+        Arrangement list = read();
+        list.apply(list.delete_entries({find(list, deleted)}));
+        list.apply(list.sort(top_entry, SortKey::name));
+        const auto result = write_drive(m_root, list.seen(), list.write_plan(), no_report, {});
+        QVERIFY2(result, result ? "" : qPrintable(message(result.error())));
+        QCOMPARE(on_image::read_file(m_root / "song"), song);
+        QVERIFY(!fs::exists(m_root / folder / "mine"));
+        QCOMPARE(on_image::listed(m_root), u"a b song"_s);
+        // TIDYSTK.TMP stayed where the name of the copy folder was taken.
+        list = read();
+        QVERIFY(write_drive(m_root, list.seen(), list.plan(), no_report, {}));
+        QCOMPARE(files_on(m_root).size(), std::size_t{3});
+        QVERIFY(!fs::exists(m_root / folder) && !fs::exists(m_root / unfinished_copy));
+    }
+
+    // It may be on the clusters of TIDYSTK.TMP as any other, and comes back to that folder.
+    void a_file_saved_among_copies_that_are_not_whole_is_copied_anew() {
+        make({"a"});
+        const RescueFolder left(m_root / rescue_folders.front());
+        QVERIFY(left.make());
+        const std::string song = make_twins("TIDYSTK4/mine");
+        const Arrangement list = read();
+        const auto result = write_drive(m_root, list.seen(), list.plan(), no_report, {});
+        QVERIFY2(result, result ? "" : qPrintable(message(result.error())));
+        QVERIFY(!fs::exists(m_root / unfinished_copy));
+        QCOMPARE(on_image::listed(m_root), u"a TIDYSTK4(TIDYSTK.DAT mine)"_s);
+        QCOMPARE(on_image::read_file(left.path() / "mine"), song);
+    }
+
+    // Those are listed at their places, and so is what the user saved there, but for the empty marks.
+    void a_file_saved_among_copies_that_are_whole_comes_to_its_place() {
+        make({"a", "d/", "d/song", "e/", "e/song"});
+        rescue({"d/song", "e/song"});
+        fs::remove_all(m_root / "e");
+        const fs::path left = m_root / rescue_folders.front();
+        for (const char* saved : {"mine", "d/mine", "e/mine"}) {
+            on_image::make_file(left / saved, small);
+        }
+        for (const char* called_like_a_mark : {"d/TIDYSTK.DAT", "e/TIDYSTK.DAT"}) {
+            fs::resize_file(left / called_like_a_mark, small);
+        }
+        const Arrangement list = read();
+        const auto result = write_drive(m_root, list.seen(), list.plan(), no_report, {});
+        QVERIFY2(result, result ? "" : qPrintable(message(result.error())));
+        QVERIFY(!fs::exists(left));
+        for (const char* saved : {"mine", "d/mine", "e/mine", "d/TIDYSTK.DAT", "e/TIDYSTK.DAT"}) {
+            QVERIFY2(fs::exists(m_root / saved) && fs::file_size(m_root / saved) == small, saved);
+        }
+    }
+
+    // The copies that landed on the clusters of TIDYSTK.TMP, full of random bytes, wait beside those that are whole while the
+    // old files go: with those gone they are still ours.
+    void copies_that_are_not_whole_are_ours_beside_whole_ones() {
+        make({"a", "d/"});
+        const std::string song = bytes_of("song", small);
+        make_filled({{"d/song", song}});
+        rescue({"d/song"});
+        fs::remove(m_root / "d/song");
+        const RescueFolder plug(m_root / rescue_folders.back());
+        QVERIFY(plug.make());
+        plug.make_folders_for("d/song");
+        on_image::make_file(plug.path() / "d/song", small);
+        on_image::make_file(plug.path() / unfinished_copy, megabyte);
+        const Arrangement list = read();
+        QVERIFY(list.seen().unfinished);
+        QCOMPARE(on_image::listed(list.seen()), u"a d(song)"_s);
+        const auto result = write_drive(m_root, list.seen(), list.plan(), no_report, {});
+        QVERIFY2(result, result ? "" : qPrintable(message(result.error())));
+        QCOMPARE(files_on(m_root).size(), std::size_t{2});
+        QCOMPARE(on_image::read_file(m_root / "d/song"), song);
+        QVERIFY(!fs::exists(m_root / rescue_folders.front()) && !fs::exists(m_root / rescue_folders.back()));
+    }
+
+    // Nothing of a drive that is mounted in a folder of ours goes, and a write that could not finish does not begin.
+    void keeps_what_is_on_another_drive_in_a_folder_of_ours_data() {
+        QTest::addColumn<bool>("whole");
+        QTest::newRow("not whole") << false;
+        QTest::newRow("whole") << true;
+    }
+
+    void keeps_what_is_on_another_drive_in_a_folder_of_ours() {
+        QFETCH(const bool, whole);
+        make({"a", "d/", "d/song"});
+        const RescueFolder left(m_root / rescue_folders.front());
+        QVERIFY(left.make());
+        left.make_folders_for("d/song");
+        if (whole) {
+            left.mark_whole();
+        }
+        run_beside_other_drives({"TIDYSTK4/d"}, [&](const Arrangement&) {
+            const fs::path theirs = left.path() / "d/theirs";
+            on_image::make_file(theirs, small);
+            Arrangement list = read();
+            list.apply(list.add(Incoming{{source("new", small)}, {}}, top_entry, 0, DuplicatePolicy::leave_out));
+            const auto result = write_drive(m_root, list.seen(), list.plan(), no_report, {});
+            if (!fs::exists(theirs)) {
+                return Outcome::lost;
+            }
+            if (whole ? result || result.error() != Error{ErrorKind::drive_inside_stays, "TIDYSTK4/d"} : !result) {
+                return Outcome::other_error;
+            }
+            // Should a drive be mounted there while a write runs.
+            left.remove();
+            return fs::exists(theirs) ? Outcome::as_wanted : Outcome::lost;
+        });
+    }
+
+    void keeps_what_is_on_another_drive_mounted_on_a_folder_of_our_names() {
+        make({"a", "TIDYSTK3/", "TIDYSTK4/"});
+        run_beside_other_drives({copy_folder, rescue_folders.front()}, [this](const Arrangement&) {
+            const fs::path theirs = m_root / copy_folder / unfinished_copy;
+            on_image::make_file(theirs, small);
+            const Arrangement list = read();
+            if (on_image::listed(list.seen()) != u"a TIDYSTK3() TIDYSTK4()"_s) {
+                return Outcome::not_listed;
+            }
+            const auto result = write_drive(m_root, list.seen(), list.plan(), no_report, {});
+            if (!fs::exists(theirs)) {
+                return Outcome::lost;
+            }
+            return result ? Outcome::as_wanted : Outcome::other_error;
+        });
+    }
+
     // On exFAT a pull amid the writing of a name can leave a part of it that no listing shows, and no call removes the
     // folder it is in: that stays hidden, stops no later write, and is no unfinished work.
     void a_folder_of_ours_that_cannot_be_removed_is_used_again() {
@@ -3569,7 +3795,7 @@ private slots:
 private:
     // What a child found, as its exit status.
     enum class Outcome : std::uint8_t {
-        as_wanted, no_namespace, not_listed, not_flagged, marked, mount_left_behind, other_error
+        as_wanted, no_namespace, not_listed, not_flagged, marked, mount_left_behind, lost, other_error
     };
 
     // The error of a call that failed; the test fails when it went through.

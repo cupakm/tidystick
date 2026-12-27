@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # 3.25: CMakePresets.json is schema version 6, which 3.25 introduced.
 cmake_minimum_required(VERSION 3.25)
-project(tidystick VERSION 1.2.7 LANGUAGES CXX)
+project(tidystick VERSION 1.2.8 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)

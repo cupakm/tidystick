@@ -719,8 +719,8 @@
         <translation>%1 sa nepodarilo vrátiť na miesto, lebo taký názov tam už je. Premenujte ho a skúste to znova.</translation>
     </message>
     <message>
-        <source>Tidystick needs the name %1 for itself while it copies. Give the folder called so another name and try again.</source>
-        <translation>Tidystick potrebuje počas kopírovania názov %1 pre seba. Premenujte priečinok s týmto názvom a skúste to znova.</translation>
+        <source>Tidystick needs the name %1 for itself while it copies. Rename the file or folder called that and try again.</source>
+        <translation>Tidystick potrebuje počas kopírovania názov %1 pre seba. Premenujte súbor alebo priečinok s týmto názvom a skúste to znova.</translation>
     </message>
     <message>
         <source>The file %1 has a name that Tidystick needs for itself while it sets the order. Rename or remove that file in another program and try again.</source>

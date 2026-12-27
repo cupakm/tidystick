@@ -5,8 +5,12 @@
 // (docs/design/core-write.md says why they are). Every function here throws: Refusal, or the file system's own errors.
 #pragma once
 
+#include "set_order.h"
+
 #include <cstdint>
 #include <filesystem>
+#include <optional>
+#include <string_view>
 #include <vector>
 
 namespace tidystick {
@@ -14,8 +18,12 @@ namespace tidystick {
 // Whether an entry of the top folder is TIDYSTK.TMP, the copy that a run of 1.2.4 or before left there.
 [[nodiscard]] bool is_unfinished_copy(const std::filesystem::path& entry);
 
-// Whether an entry of the top folder is that or one of the folders below: never listed. A folder of such a name that
-// holds something else is the user's.
+// Whether an entry of one of the folders below is the empty file that marks it; another file or a folder of that name is
+// the user's.
+[[nodiscard]] bool is_folder_mark(const std::filesystem::path& entry);
+
+// Whether an entry of the top folder is TIDYSTK.TMP or one of the folders below: never listed. A folder of such a name that
+// holds something else is the user's, and one that another drive is mounted on or in is not ours to remove.
 [[nodiscard]] bool is_left_by_copying(const std::filesystem::path& entry);
 
 // Whether that holds something the next write has to finish or to clear away.
@@ -27,7 +35,7 @@ class CopyFolder {
 public:
     explicit CopyFolder(const std::filesystem::path& root);
 
-    // Not when a folder of the user's has it.
+    // Not when a file or folder of the user's has it.
     [[nodiscard]] bool can_have_its_name() const;
     // Refuses then.
     void check_name() const;
@@ -60,9 +68,11 @@ public:
     void make_folders_for(const std::filesystem::path& file) const;
     [[nodiscard]] const std::filesystem::path& path() const { return m_folder; }
     [[nodiscard]] bool is_whole() const;
+    // The first entry in it that another drive is mounted on.
+    [[nodiscard]] std::optional<std::filesystem::path> other_drive_inside() const;
     // On the drive when it returns.
     void mark_whole() const;
-    // Whole no more first: a pull amid the removal leaves what the next run removes.
+    // Whole no more first: a pull amid the removal leaves what the next run removes. What another drive is mounted on stays.
     void remove() const;
 
 private:
@@ -76,9 +86,11 @@ private:
 [[nodiscard]] std::vector<RescueFolder> whole_rescue_folders(const std::filesystem::path& root);
 
 // What of an interrupted copying is worth nothing: the copy folder and the rescue folders that are not whole. How many
-// clusters the files in them take, and their removal.
+// clusters the files in them take, and their removal. A folder of the names listed was the user's when the drive was read,
+// and stays so while a write takes files out of it.
 [[nodiscard]] std::uintmax_t clusters_of_worthless_copies(const std::filesystem::path& root, std::uintmax_t cluster_bytes);
-void remove_worthless_copies(const std::filesystem::path& root);
+void remove_worthless_copies(const std::filesystem::path& root, const Names& listed);
+[[nodiscard]] bool contains_own_name(const Names& names, std::string_view own);
 
 // Whether a file at its place is the one that a rescue folder holds, or an empty one that a pull left of it: the rescued
 // one then takes its place.
