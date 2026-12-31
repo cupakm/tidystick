@@ -649,6 +649,26 @@
         <source>No name</source>
         <translation>Bez názvu</translation>
     </message>
+    <message>
+        <source>Name now:</source>
+        <translation>Terajší názov:</translation>
+    </message>
+    <message>
+        <source>None</source>
+        <translation>Žiadny</translation>
+    </message>
+    <message>
+        <source>&amp;New name:</source>
+        <translation>&amp;Nový názov:</translation>
+    </message>
+    <message>
+        <source>at most %1 letters and digits</source>
+        <translation>najviac %1 písmen a číslic</translation>
+    </message>
+    <message>
+        <source>at most %1 characters</source>
+        <translation>najviac %1 znakov</translation>
+    </message>
 </context>
 <context>
     <name>QGnomeTheme</name>
@@ -1341,6 +1361,14 @@ Tidystick je slobodný softvér: môžete ho používať, šíriť a meniť pod�
         <translation>Previesť: potrebuje program ffmpeg z balíka ffmpeg (vo Fedore ffmpeg-free)</translation>
     </message>
     <message>
+        <source>Too little free space to write</source>
+        <translation>Na zápis je primálo voľného miesta</translation>
+    </message>
+    <message>
+        <source>Too many files in the top folder</source>
+        <translation>Vo vrchnom priečinku je priveľa súborov</translation>
+    </message>
+    <message>
         <source>The marked changes were not written.</source>
         <translation>Označené zmeny neboli zapísané.</translation>
     </message>
@@ -1864,14 +1892,6 @@ Tidystick je slobodný softvér: môžete ho používať, šíriť a meniť pod�
         <translation>%1, %2</translation>
     </message>
     <message>
-        <source>Name now:</source>
-        <translation>Terajší názov:</translation>
-    </message>
-    <message>
-        <source>None</source>
-        <translation>Žiadny</translation>
-    </message>
-    <message>
         <source>On it:</source>
         <translation>Obsah:</translation>
     </message>
@@ -1914,14 +1934,6 @@ Tidystick je slobodný softvér: môžete ho používať, šíriť a meniť pod�
     <message>
         <source>Only its first %1 can be used afterwards.</source>
         <translation>Potom sa dá použiť len prvých %1.</translation>
-    </message>
-    <message>
-        <source>&amp;New name:</source>
-        <translation>&amp;Nový názov:</translation>
-    </message>
-    <message>
-        <source>at most %1 letters and digits</source>
-        <translation>najviac %1 písmen a číslic</translation>
     </message>
     <message>
         <source>To be sure this is the right one, type %1:</source>
@@ -1977,26 +1989,6 @@ Tidystick je slobodný softvér: môžete ho používať, šíriť a meniť pod�
     <message>
         <source>Give the stick or card a new name. Its files stay as they are.</source>
         <translation>Zadajte kľúču alebo karte nový názov. Súbory zostanú, aké sú.</translation>
-    </message>
-    <message>
-        <source>Name now:</source>
-        <translation>Terajší názov:</translation>
-    </message>
-    <message>
-        <source>None</source>
-        <translation>Žiadny</translation>
-    </message>
-    <message>
-        <source>&amp;New name:</source>
-        <translation>&amp;Nový názov:</translation>
-    </message>
-    <message>
-        <source>at most %1 letters and digits</source>
-        <translation>najviac %1 písmen a číslic</translation>
-    </message>
-    <message>
-        <source>at most %1 characters</source>
-        <translation>najviac %1 znakov</translation>
     </message>
     <message>
         <source>It is closed for a moment while it is renamed, and opened again.</source>

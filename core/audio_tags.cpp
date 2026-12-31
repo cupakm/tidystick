@@ -5,6 +5,10 @@
 // written to it and pictures are not read, and turns what TagLib found into AudioTags.
 #include "audio_tags.h"
 
+#include "drive_names.h"
+
+#include <QFile>
+
 #include <taglib/aifffile.h>
 #include <taglib/aiffproperties.h>
 #include <taglib/apefile.h>
@@ -45,7 +49,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <climits>
 #include <cmath>
 #include <cstddef>
@@ -65,8 +68,19 @@
 namespace tidystick {
 namespace {
 
-constexpr std::array<std::string_view, 16> audio_endings{"mp3", "flac", "ogg", "oga", "opus", "m4a", "m4b", "aac", "wma",
-                                                         "wav", "aif",  "aiff", "ape", "mpc", "wv",  "mp2"};
+// The endings of audio files, each with the format it stands for; unknown where only the contents tell it.
+constexpr std::array<std::pair<QLatin1StringView, AudioFormat>, 16> audio_endings{{
+    {QLatin1StringView(".mp3"), AudioFormat::mp3},      {QLatin1StringView(".mp2"), AudioFormat::mp2},
+    {QLatin1StringView(".aac"), AudioFormat::aac},      {QLatin1StringView(".m4a"), AudioFormat::unknown},
+    {QLatin1StringView(".m4b"), AudioFormat::unknown},  {QLatin1StringView(".flac"), AudioFormat::flac},
+    {QLatin1StringView(".ogg"), AudioFormat::ogg_vorbis}, {QLatin1StringView(".oga"), AudioFormat::unknown},
+    {QLatin1StringView(".opus"), AudioFormat::opus},    {QLatin1StringView(".wma"), AudioFormat::wma},
+    {QLatin1StringView(".wav"), AudioFormat::wav},      {QLatin1StringView(".aif"), AudioFormat::aiff},
+    {QLatin1StringView(".aiff"), AudioFormat::aiff},    {QLatin1StringView(".ape"), AudioFormat::ape},
+    {QLatin1StringView(".mpc"), AudioFormat::musepack}, {QLatin1StringView(".wv"), AudioFormat::wavpack},
+}};
+// Those that TagLib reads as MPEG by the ending.
+constexpr std::array mpeg_formats{AudioFormat::mp3, AudioFormat::mp2, AudioFormat::aac};
 // What TagLib may take of one file. It reads a tag, a FLAC block, an MP4 item and an ID3 picture whole, and a cover is
 // some 100 KB to a few MB, so a field above `most_field` is not read: its bytes come back as zeros, which every reader
 // takes as an empty picture or padding. A USB 2 stick delivers some 30 MB a second. `most_bytes_read` caps what is
@@ -211,19 +225,17 @@ constexpr unsigned int movie_ticks_at_1 = 28;
 constexpr unsigned int movie_ticks_bytes = 4;
 constexpr TagLib::offset_t movie_header_bytes = 40;
 
-// What TagLib reads as MPEG by the ending, and the format each names.
-constexpr std::array<std::pair<std::string_view, AudioFormat>, 3> mpeg_endings{
-    {{"mp3", AudioFormat::mp3}, {"mp2", AudioFormat::mp2}, {"aac", AudioFormat::aac}}};
-
-// Lower case, without the dot; empty for none.
-std::string ending_of(const std::filesystem::path& file) {
-    std::string ending = file.extension().string();
-    std::ranges::transform(ending, ending.begin(), [](char letter) { return static_cast<char>(std::tolower(static_cast<unsigned char>(letter))); });
-    return ending.size() > 1 ? ending.substr(1) : std::string();
+const std::pair<QLatin1StringView, AudioFormat>* audio_ending_of(const QString& name) {
+    const QString ending = ending_of(name);
+    const auto* const found = std::ranges::find_if(
+        audio_endings, [&ending](const auto& known) { return ending.compare(known.first, Qt::CaseInsensitive) == 0; });
+    return found == audio_endings.end() ? nullptr : found;
 }
 
-bool has_mpeg_ending(const std::filesystem::path& file) {
-    return std::ranges::contains(mpeg_endings, ending_of(file), &std::pair<std::string_view, AudioFormat>::first);
+// The format of a file whose ending makes TagLib read it as MPEG; unknown for any other.
+AudioFormat mpeg_format_of_ending(const std::filesystem::path& file) {
+    const AudioFormat named = format_of_ending(QFile::decodeName(file.filename().c_str()));
+    return std::ranges::contains(mpeg_formats, named) ? named : AudioFormat::unknown;
 }
 
 // A damaged file makes TagLib say so on the standard error stream; the list has no use for that.
@@ -593,8 +605,7 @@ AudioFormat mpeg_format_of(const TagLib::MPEG::File& mpeg, const std::filesystem
     if (!mpeg.hasID3v2Tag() && !mpeg.hasID3v1Tag() && !mpeg.hasAPETag()) {
         return AudioFormat::unknown;
     }
-    const auto* const named = std::ranges::find(mpeg_endings, ending_of(path), &std::pair<std::string_view, AudioFormat>::first);
-    return named == mpeg_endings.end() ? AudioFormat::unknown : named->second;
+    return mpeg_format_of_ending(path);
 }
 
 // By the reader read_audio_tags opened (by the contents first, by the ending where they tell none or say MPEG under
@@ -680,7 +691,7 @@ TagLib::FileRef open_by_format(LimitedStream& stream, const std::filesystem::pat
     };
     TagLib::FileRef reader = open(false);
     const bool mpeg = dynamic_cast<const TagLib::MPEG::File*>(reader.file()) != nullptr;
-    if (reader.isNull() || (mpeg && !has_mpeg_ending(file))) {
+    if (reader.isNull() || (mpeg && mpeg_format_of_ending(file) == AudioFormat::unknown)) {
         if (const TagLib::FileRef named = open(true); !named.isNull()) {
             reader = named;
         }
@@ -692,6 +703,7 @@ AudioTags tags_of(const TagLib::FileRef& file, const std::filesystem::path& path
     AudioTags tags;
     tags.format = format_of(file, path);
     tags.in_ogg = is_a<TagLib::Ogg::File>(file.file());
+    tags.in_mp4 = is_a<TagLib::MP4::File>(file.file());
     const TagLib::Tag* tag = file.tag();
     if (tag != nullptr) {
         tags.title = to_qstring(tag->title());
@@ -1330,9 +1342,12 @@ QString audio_format_name(AudioFormat format) {
 }
 
 bool is_audio_name(const QString& name) {
-    // A name that only starts with a dot has no ending.
-    const qsizetype dot = name.lastIndexOf(u'.');
-    return dot > 0 && std::ranges::contains(audio_endings, name.sliced(dot + 1).toLower().toStdString());
+    return audio_ending_of(name) != nullptr;
+}
+
+AudioFormat format_of_ending(const QString& name) {
+    const auto* const known = audio_ending_of(name);
+    return known == nullptr ? AudioFormat::unknown : known->second;
 }
 
 std::optional<AudioTags> read_audio_tags(const std::filesystem::path& file) {

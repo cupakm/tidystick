@@ -8,6 +8,7 @@
 #include "app_icon_sizes.h"
 #include "audio_preview.h"
 #include "conversion_settings.h"
+#include "copy_folders.h"
 #include "drive_texts.h"
 #include "files_to_copy.h"
 #include "incoming.h"
@@ -22,6 +23,7 @@
 #include "preview_read_gate.h"
 #include "rename_drive_dialog.h"
 #include "sound_monitor.h"
+#include "set_order.h"
 #include "translations.h"
 #include "user_manual.h"
 
@@ -423,13 +425,9 @@ private slots:
     // Help > Manual opens the website's manual page in the browser, in the window's language; Help > Website opens
     // the site's home page. With no browser to open it, the program says the page's address.
     void help_menu_opens_the_manual_online() {
-        QCOMPARE(manual::language_for(QLocale(QLocale::Slovak)), u"sk"_s);
-        QCOMPARE(manual::language_for(QLocale(QLocale::German)), u"de"_s);
-        QCOMPARE(manual::language_for(QLocale(QLocale::French)), u"en"_s);
-        QCOMPARE(manual::url_for(QLocale(QLocale::English)), QUrl(u"https://tidystick.marekcupak.com/manual/"_s));
-        QCOMPARE(manual::url_for(QLocale(QLocale::Slovak)), QUrl(u"https://tidystick.marekcupak.com/sk/manual/"_s));
-        QCOMPARE(manual::url_for(QLocale(QLocale::German)), QUrl(u"https://tidystick.marekcupak.com/de/manual/"_s));
-        QCOMPARE(manual::url_for(QLocale(QLocale::French)), QUrl(u"https://tidystick.marekcupak.com/manual/"_s));
+        QCOMPARE(manual::url_for(u"en"_s), QUrl(u"https://tidystick.marekcupak.com/manual/"_s));
+        QCOMPARE(manual::url_for(u"sk"_s), QUrl(u"https://tidystick.marekcupak.com/sk/manual/"_s));
+        QCOMPARE(manual::url_for(u"de"_s), QUrl(u"https://tidystick.marekcupak.com/de/manual/"_s));
 
         // The menu's entry hands the browser the manual page in the window's language.
         QList<QUrl> opened;
@@ -442,7 +440,7 @@ private slots:
         QVERIFY(manual_item);
         QCOMPARE(manual_item->shortcut(), QKeySequence(QKeySequence::HelpContents));
         manual_item->trigger();
-        const QUrl page = manual::url_for(QLocale(installed_ui_language()));
+        const QUrl page = manual::url_for(installed_ui_language());
         QCOMPARE(opened, QList<QUrl>{page});
 
         // The website entry opens only the site.
@@ -1895,7 +1893,7 @@ private slots:
             QVERIFY(dialog.text_to_copy().contains(u"Used and free: Not known yet"_s));
             QVERIFY(dialog.text_to_copy().contains(u"Cluster size: Not known yet"_s));
             constexpr qint64 free_bytes = 5'000'000'000;
-            m_drives->drives[0].free_space = free_bytes;
+            m_drives->drives[0].free_space = free_of(free_bytes);
             m_drives->announce();
             // Read again, now that the system is no more asked to count.
             QTRY_VERIFY(dialog.text_to_copy().contains(u"  Free: "_s));
@@ -3050,9 +3048,30 @@ private slots:
         QVERIFY(fs::exists(root / "TIDYSTK1"));
         press(u"Write"_s);
         QTRY_VERIFY_WITH_TIMEOUT(shows_part(u"is written"_s), wait_milliseconds);
-        QVERIFY(!fs::exists(root / "TIDYSTK1"));
+        QVERIFY(!fs::exists(root / first_work_folder));
         QVERIFY(fs::exists(root / "a"));
         QCOMPARE(on_image::listed(root), u"b a"_s);
+        press(u"Eject"_s);
+        QTRY_VERIFY_WITH_TIMEOUT(shows(u"Safe to unplug"_s), wait_milliseconds);
+    }
+
+    // Files that a rescue folder holds are counted for the space text by their places in the list: none is left once the list is
+    // emptied, after the write and with the stick ejected.
+    void image_brings_rescued_files_back() {
+        const fs::path root = m_root.toStdString();
+        const fs::path song = m_files.filePath(u"from/song"_s).toStdString();
+        constexpr std::size_t song_bytes = std::size_t{100} << 10U;
+        std::ofstream(song, std::ios::binary) << std::string(song_bytes, 's');
+        const RescueFolder folder(root / rescue_folders.front());
+        QVERIFY(folder.make());
+        fs::copy_file(song, folder.path() / "song");
+        folder.mark_whole();
+        plug_in_image({"b", "a"});
+        QCOMPARE(listed(), u"b a song"_s);
+        press(u"Write"_s);
+        QTRY_VERIFY_WITH_TIMEOUT(shows_part(u"is written"_s), wait_milliseconds);
+        QCOMPARE(on_image::listed(root), u"b a song"_s);
+        QCOMPARE(on_image::read_file(root / "song"), on_image::read_file(song));
         press(u"Eject"_s);
         QTRY_VERIFY_WITH_TIMEOUT(shows(u"Safe to unplug"_s), wait_milliseconds);
     }
@@ -4199,7 +4218,9 @@ private slots:
         QCOMPARE(read_conversion_settings().of(AudioFormat::flac), default_settings(AudioFormat::flac));
     }
 
-    // Cancel changes nothing; Use keeps the settings, and the size in the list and the space left follow them.
+    // Cancel changes nothing; Use keeps the settings, and the size in the list and the space left follow them. What
+    // another window saves in the settings file meanwhile changes neither of the two until the dialog shows it, and the
+    // write converts by what is shown.
     void image_the_conversion_settings_chosen_in_the_menu_are_kept_and_used() {
         if (!can_convert()) {
             QSKIP("ffmpeg is not installed");
@@ -4210,7 +4231,7 @@ private slots:
         plug_in_image_with_audio({"a"}, {"song.flac"});
         // So little that the size of one song shows in the text.
         constexpr qint64 small_free_space = 1'000'000;
-        m_drives->drives[0].free_space = small_free_space;
+        m_drives->drives[0].free_space = free_of(small_free_space);
         m_drives->announce();
         // The size is estimated by the length, which is read beside the window.
         QTRY_VERIFY(!m_window->model().index_of(entry(u"song.flac"_s), DriveModel::length_column).data().toString().isEmpty());
@@ -4219,25 +4240,32 @@ private slots:
         const auto size = [this] {
             return m_window->model().index_of(entry(u"song.mp3"_s), DriveModel::size_column).data().toString();
         };
-        // The first choice of every menu of the dialog, then Use or Cancel.
-        const auto choose_first = [this](bool accept) {
-            bool chosen = false;
-            QTimer step;
-            step.setSingleShot(true);
-            connect(&step, &QTimer::timeout, this, [this, accept, &chosen] {
+        // The dialog opened from the menu, with `step` in it, which ends it.
+        const auto in_settings = [this](const std::function<void(ConversionDialog&)>& step) {
+            bool ran = false;
+            QTimer timer;
+            timer.setSingleShot(true);
+            connect(&timer, &QTimer::timeout, this, [this, &step, &ran] {
                 auto* open = qobject_cast<ConversionDialog*>(QApplication::activeModalWidget());
                 QVERIFY2(open != nullptr, "the conversion settings are not open");
-                run_step([accept, &chosen](ConversionDialog& dialog) {
-                    const auto shown = dialog.settings().formats;
-                    for (QComboBox* box : dialog.findChildren<QComboBox*>()) {
-                        box->setCurrentIndex(0);
-                    }
-                    chosen = dialog.settings().formats != shown;
-                    button_in(dialog, accept ? u"Use"_s : u"Cancel"_s)->click();
-                }, *open);
+                run_step([&step](ConversionDialog& dialog) { step(dialog); }, *open);
+                ran = true;
             });
-            step.start(0);
+            timer.start(0);
             action(u"Conversion &settings…"_s)->trigger();
+            QVERIFY(ran);
+        };
+        // The first choice of every menu of the dialog, then Use or Cancel.
+        const auto choose_first = [&in_settings](bool accept) {
+            bool chosen = false;
+            in_settings([accept, &chosen](ConversionDialog& dialog) {
+                const auto shown = dialog.settings().formats;
+                for (QComboBox* box : dialog.findChildren<QComboBox*>()) {
+                    box->setCurrentIndex(0);
+                }
+                chosen = dialog.settings().formats != shown;
+                button_in(dialog, accept ? u"Use"_s : u"Cancel"_s)->click();
+            });
             QVERIFY(chosen);
         };
         const auto formats = read_conversion_settings().formats;
@@ -4251,6 +4279,51 @@ private slots:
         QVERIFY(read_conversion_settings().formats != formats);
         QVERIFY2(size() != size_before, qPrintable(size_before));
         QVERIFY2(space_text() != space_before, qPrintable(space_before));
+
+        // Another window of the program saves a higher bit rate than the one chosen here.
+        const int chosen_kilobits = read_conversion_settings().of(AudioFormat::mp3).kilobits;
+        const int other_kilobits = offered_kilobits.back();
+        QVERIFY(chosen_kilobits < other_kilobits);
+        ConversionSettings of_the_other = read_conversion_settings();
+        of_the_other.of(AudioFormat::mp3).kilobits = other_kilobits;
+        save_conversion_settings(of_the_other);
+        const QString size_shown = size();
+        const QString space_shown = space_text();
+        m_drives->announce();
+        QCOMPARE(size(), size_shown);
+        QCOMPARE(space_text(), space_shown);
+
+        // The dialog is filled from the file, so that "Use" writes nothing of the other window away, and what it shows is
+        // what the window goes by from then on, also after Cancel.
+        int shown_kilobits = 0;
+        in_settings([&shown_kilobits](ConversionDialog& dialog) {
+            shown_kilobits = dialog.settings().of(AudioFormat::mp3).kilobits;
+            button_in(dialog, u"Cancel"_s)->click();
+        });
+        QCOMPARE(shown_kilobits, other_kilobits);
+        QVERIFY2(size() != size_shown, qPrintable(size_shown));
+        QVERIFY2(space_text() != space_shown, qPrintable(space_shown));
+
+        // The other window goes back to the lower one: the write here converts by what this window shows.
+        of_the_other.of(AudioFormat::mp3).kilobits = chosen_kilobits;
+        save_conversion_settings(of_the_other);
+        // Opened while the window is at work, here looking at dropped files, the dialog leaves the window alone: a write
+        // that runs goes on by the settings it began with.
+        const QString size_at_work = size();
+        drop({make_source(u"new"_s, "1")}, 0);
+        QVERIFY(is_working());
+        in_settings([](ConversionDialog& dialog) { button_in(dialog, u"Cancel"_s)->click(); });
+        QTRY_VERIFY(!is_working());
+        QCOMPARE(size(), size_at_work);
+        answer(u"Delete and write"_s);
+        press(u"Write"_s);
+        QTRY_VERIFY_WITH_TIMEOUT(shows_part(u"is written"_s), wait_milliseconds);
+        // The converted copy is nearer to the size of the bit rate shown here than to that of the one in the file.
+        constexpr int bytes_a_second_of_a_kilobit = 125;
+        constexpr int song_seconds = 5;
+        const qint64 halfway = qint64{chosen_kilobits + other_kilobits} / 2 * bytes_a_second_of_a_kilobit * song_seconds;
+        const qint64 written = QFileInfo(m_root + u"/song.mp3"_s).size();
+        QVERIFY2(written > halfway, qPrintable(QString::number(written)));
     }
 
     void image_the_convert_commands_need_a_song_and_ffmpeg() {
@@ -4329,6 +4402,65 @@ private slots:
         QVERIFY(!m_window->model().arrangement().differs_from_drive());
         press(u"Eject"_s);
         QTRY_VERIFY_WITH_TIMEOUT(shows(u"Safe to unplug"_s), wait_milliseconds);
+    }
+
+    void image_a_song_in_the_format_already_is_named_as_not_converted_data() {
+        QTest::addColumn<bool>("written");
+        QTest::addColumn<bool>("behind_the_question");
+        QTest::newRow("its titles come") << false << false;
+        QTest::newRow("written before they come") << true << false;
+        QTest::newRow("they come behind the question before the write") << true << true;
+    }
+
+    // Marked for the format it is in while its titles are still being read.
+    void image_a_song_in_the_format_already_is_named_as_not_converted() {
+        QFETCH(const bool, written);
+        QFETCH(const bool, behind_the_question);
+        if (!can_convert()) {
+            QSKIP("ffmpeg is not installed");
+        }
+        AudioTagsGate gate;
+        plug_in_image_with_audio({"a"}, {"song.m4a"});
+        QTRY_VERIFY(gate.holds());
+        choose({u"song.m4a"_s});
+        action(u"To &AAC (.m4a)"_s)->trigger();
+        const auto marked = [this] {
+            return m_window->model().index_of(entry(u"song.m4a"_s), DriveModel::mark_column).data().toString();
+        };
+        QCOMPARE(marked(), u"Converted"_s);
+        const QString told = u"Not converted: 1 audio file in AAC already."_s;
+        if (behind_the_question) {
+            m_before_answer = [this, &gate, &told] {
+                gate.open();
+                QTRY_VERIFY_WITH_TIMEOUT(shows_part(told), wait_milliseconds);
+            };
+        }
+        if (written) {
+            answer(u"Delete and write"_s);
+            press(u"Write"_s);
+        }
+        gate.open();
+        if (written) {
+            QTRY_VERIFY_WITH_TIMEOUT(shows_part(u"is written"_s), wait_milliseconds);
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(shows_part(told), short_wait_milliseconds);
+        QCOMPARE(marked(), QString());
+        QVERIFY(!button(u"Write"_s)->isEnabled());
+        QVERIFY(on_image::read_file(fs::path(m_root.toStdString()) / "song.m4a") ==
+                on_image::read_file(fs::path(TIDYSTICK_TESTS) / "audio/song.m4a"));
+    }
+
+    // Deleted before its titles came: nothing is said of it.
+    void image_a_deleted_song_in_the_format_already_is_not_named() {
+        AudioTagsGate gate;
+        plug_in_image_with_audio({"a"}, {"song.m4a"});
+        QTRY_VERIFY(gate.holds());
+        const int song = entry(u"song.m4a"_s);
+        static_cast<void>(m_window->model().convert({song}, AudioFormat::aac));
+        m_window->model().delete_entries({song});
+        gate.open();
+        QTRY_VERIFY(m_window->model().arrangement().tags(song).has_value());
+        QVERIFY(!shows_part(u"Not converted"_s));
     }
 
     // Stopped when the renamed folder is in place and the song not converted yet: the deleted song of its new name, of one
@@ -5061,9 +5193,9 @@ private slots:
         QVERIFY(quiet_volume < loud_volume);
         const double wanted = loud_level * quiet_volume / loud_volume;
         const auto level_is_near = [&] { return std::abs(recent_level() - wanted) < level_tolerance * loud_level; };
-        QTRY_VERIFY2_WITH_TIMEOUT(level_is_near(), qPrintable(what_was_heard() + u", wanted a level of %1"_s.arg(wanted)),
-                                  wait_milliseconds);
-        QVERIFY(tone_is_heard());
+        // Both of one stretch: a gap in the sound just after the level was right would fail a tone asked for once.
+        QTRY_VERIFY2_WITH_TIMEOUT(level_is_near() && tone_is_heard(),
+                                  qPrintable(what_was_heard() + u", wanted a level of %1"_s.arg(wanted)), wait_milliseconds);
     }
 
     // A no-op click on the volume slider while muted must not persist the muted zero as the volume to keep.
@@ -5408,7 +5540,7 @@ private slots:
         constexpr qint64 big_file_bytes = 16LL * 1000 * 1000;
         fs::resize_file(big, big_file_bytes);
         plug_in_image({"a"});
-        m_drives->drives[0].free_space = small_free_space;
+        m_drives->drives[0].free_space = free_of(small_free_space);
         m_drives->announce();
         QTRY_VERIFY(space_text().contains(u"free"_s) && !space_text().contains(u"after writing"_s));
         drop({make_source(u"new"_s, "12345")}, 0);
@@ -5429,6 +5561,35 @@ private slots:
         QTRY_VERIFY(space_text().contains(u"too large"_s));
     }
 
+    // What an interrupted run left makes room for the new files, which shows once its bytes were compared with the files'. A
+    // reading again that finds nothing changed keeps it.
+    void image_the_space_text_counts_an_unfinished_copy() {
+        constexpr std::uintmax_t unfinished_bytes = 16'000'000;
+        constexpr qint64 small_free_space = 20'000'000;
+        constexpr std::uintmax_t new_bytes = 30'000'000;
+        std::ofstream(fs::path(m_root.toStdString()) / unfinished_copy, std::ios::binary) << std::string(unfinished_bytes, 'u');
+        plug_in_image({"a"});
+        m_drives->drives[0].free_space = free_of(small_free_space);
+        m_drives->announce();
+        const QString large = m_files.filePath(u"from/large"_s);
+        on_image::make_file(large.toStdString(), new_bytes);
+        drop({large}, 0);
+        QTRY_VERIFY(space_text().contains(u"free after writing"_s));
+        const QString said = space_text();
+        const QSignalSpy read_again(m_window.get(), &MainWindow::drive_read_again);
+        press_read_again();
+        QTRY_COMPARE(read_again.count(), 1);
+        QCOMPARE(space_text(), said);
+        // Another program takes it away beside another leftover, so that the list stays as it is.
+        fs::create_directory(fs::path(m_root.toStdString()) / first_work_folder);
+        press_read_again();
+        QTRY_COMPARE(read_again.count(), 2);
+        fs::remove(fs::path(m_root.toStdString()) / unfinished_copy);
+        press_read_again();
+        QTRY_COMPARE(read_again.count(), 3);
+        QTRY_VERIFY(space_text().contains(u"too large"_s));
+    }
+
     // As the drives library lists a drive: without its free space until the system has told it.
     void image_the_free_space_shows_when_it_comes() {
         on_image::make_file(fs::path(m_root.toStdString()) / "a", 1);
@@ -5442,7 +5603,7 @@ private slots:
         QCOMPARE(space_text(), QString());
         QVERIFY(!space_bar()->isVisible());
         constexpr qint64 free_bytes = 5'000'000'000;
-        m_drives->drives[0].free_space = free_bytes;
+        m_drives->drives[0].free_space = free_of(free_bytes);
         m_drives->announce();
         QCOMPARE(space_text(), u"%1 of %2 free"_s.arg(size_text(free_bytes), size_text(m_drives->drives[0].part_size)));
         QVERIFY(space_bar()->isVisible());

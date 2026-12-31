@@ -22,8 +22,7 @@ RenameDriveDialog::RenameDriveDialog(const Drive& drive, FileSystemKind file_sys
     setWindowTitle(tr("Rename drive"));
     auto* layout = new QVBoxLayout(this);
     // A drive with no name of its own is asked by what it is, not by the list's title for it ("Give Stick or card ...").
-    const QString maker = QStringList{drive.maker, drive.model}.join(u' ').simplified();
-    const bool has_own_name = !drive.label.isEmpty() || !maker.isEmpty();
+    const bool has_own_name = !drive.label.isEmpty() || !maker_and_model(drive).isEmpty();
     layout->addWidget(plain_label(
         has_own_name ? tr("Give %1 a new name. Its files stay as they are.").arg(drive_word(drive))
                      : drive.kind == DriveKind::disk
@@ -33,24 +32,11 @@ RenameDriveDialog::RenameDriveDialog(const Drive& drive, FileSystemKind file_sys
 
     auto* rows = new QGridLayout;
     rows->setColumnStretch(1, 1);
-    rows->addWidget(new QLabel(tr("Name now:"), this), 0, 0);
-    rows->addWidget(plain_label(drive.label.isEmpty() ? tr("None") : drive.label, this), 0, 1);
+    add_name_now_row(rows, drive.label, this);
 
     m_label->setObjectName(QStringLiteral("label"));
     m_label->setText(drive.label);
-    auto* label_text = new QLabel(tr("&New name:"), this);
-    label_text->setBuddy(m_label);
-    rows->addWidget(label_text, 1, 0);
-    auto* label_row = new QHBoxLayout;
-    label_row->addWidget(m_label);
-    // Beside the field, on one line.
-    auto* limit = plain_label(file_system == FileSystemKind::fat ? tr("at most %1 letters and digits").arg(longest_label)
-                                                                 : tr("at most %1 characters").arg(longest_label),
-                              this);
-    limit->setWordWrap(false);
-    label_row->addWidget(limit);
-    label_row->addStretch(1);
-    rows->addLayout(label_row, 1, 1);
+    add_new_name_row(rows, m_label, file_system, this);
     layout->addLayout(rows);
     layout->addWidget(plain_label(tr("It is closed for a moment while it is renamed, and opened again."), this));
 

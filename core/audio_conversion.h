@@ -76,11 +76,13 @@ inline constexpr int best_vorbis_quality = 10;
 
 // The ending a converted file takes: .mp3, .m4a (AAC and ALAC), .ogg, .flac, .wav.
 [[nodiscard]] QString conversion_ending(AudioFormat target);
-// The format an ending stands for, where it tells one; unknown for .m4a, which holds AAC or ALAC.
-[[nodiscard]] AudioFormat format_of_ending(const QString& name);
 [[nodiscard]] bool is_lossless_target(AudioFormat target);
 // A lossy source made lossy again loses a little more: MP3, MP2, AAC, Ogg Vorbis, Opus, Speex, WMA, Musepack.
 [[nodiscard]] bool is_lossy(AudioFormat format);
+
+// The song, by what was read of its contents, is what a conversion to the format makes, so it is not converted to it. FLAC in
+// an Ogg file is another kind of file than the .flac the conversion makes, and so is a bare AAC stream than the .m4a.
+[[nodiscard]] bool is_converted_already(const AudioTags& song, AudioFormat target);
 
 // What the source holds, as far as the conversion needs it.
 struct SourceSound {
@@ -98,11 +100,14 @@ struct SourceSound {
 // By the file's tags; where they tell neither a lossy format nor a depth (W64, RF64, FLAC in an MP4 file) by ffprobe, which
 // comes with ffmpeg. A song it cannot tell of either counts as 24 bits deep, so that no bit is lost.
 [[nodiscard]] SourceSound read_source_sound(const std::filesystem::path& file, const std::stop_token& stop = {});
-// About the size of the converted file, for the space the window shows: by the song's length, rate, depth and channels
+// About the size of the converted file: by the song's length, rate, depth and channels
 // and the target's settings, a depth its tags do not tell taken for the most; the source's own size when its length is not
 // known. The write counts the real sizes.
 [[nodiscard]] std::uintmax_t estimated_size(const Conversion& conversion, const AudioTags& source,
                                             std::uintmax_t source_size);
+// The same for what a song states of itself, for the space the window shows and that of the computer: a damaged one can
+// state a length far too long, which its own size bounds.
+[[nodiscard]] std::uintmax_t likely_size(const Conversion& conversion, AudioTags source, std::uintmax_t source_size);
 // The rate the converted file gets: the setting or the source's, never above the source's (kept when it is not known: 0),
 // and where the format holds less, the highest it holds of the source's family (88.2 and 176.4 kHz go to 44.1 kHz's).
 [[nodiscard]] int converted_rate(AudioFormat target, const FormatSettings& settings, int source_rate);

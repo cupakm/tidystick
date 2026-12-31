@@ -55,6 +55,14 @@ struct OtherPart {
     bool operator==(const OtherPart&) const = default;
 };
 
+struct FreeSpace {
+    qint64 bytes = 0;
+    // What the file system gives out at once, for a file of one byte too.
+    qint64 cluster_bytes = 0;
+
+    bool operator==(const FreeSpace&) const = default;
+};
+
 struct Drive {
     // Names this drive with this medium in it, as far as UDisks saw them come: another card in the same reader gets
     // another id, and so does each of two sticks UDisks takes for one drive. A card swapped faster than UDisks looks, and
@@ -77,7 +85,7 @@ struct Drive {
     // Bytes: the whole drive, its part with the files, and what is free there, known some time after it was mounted.
     qint64 size = 0;
     qint64 part_size = 0;
-    std::optional<qint64> free_space;
+    std::optional<FreeSpace> free_space;
     // As UDisks names it: "vfat" (every FAT), "exfat", "ntfs", "ext4", "iso9660"...; empty when there is none.
     QString file_system;
     // How many partitions; 0 when the file system fills the drive without a partition table. Only `device` is changed.
@@ -191,7 +199,7 @@ struct DriveSources {
     QString udev_data = QStringLiteral("/run/udev/data");
     // Both are called on threads of their own.
     // The free bytes of a mounted file system, nothing when they cannot be read.
-    std::function<std::optional<qint64>(const QString& mount_point)> space;
+    std::function<std::optional<FreeSpace>(const QString& mount_point)> space;
     // Whether this user may write there, whatever the mount's read-only flag.
     std::function<std::optional<bool>(const QString& mount_point)> open_to_user;
     // How long a drive may take over either question before an eject, prepare or rename goes on without the answer;
@@ -212,38 +220,38 @@ struct DriveSources {
 
 class DrivesPrivate;
 
-class Drives : public QObject {
+// The drives as the window sees them: Drives, or a stand-in in tests.
+class DriveSource : public QObject {
     Q_OBJECT
 
 public:
-    explicit Drives(QObject* parent = nullptr);
-    explicit Drives(DriveSources sources, QObject* parent = nullptr);
-    ~Drives() override;
-    Q_DISABLE_COPY_MOVE(Drives)
+    using QObject::QObject;
 
     // In the order plugged in. Cheap; as of the last changed().
-    QList<Drive> list() const;
-    DriveService service() const;
-    // What was read with the list, of a drive that is listed.
-    std::optional<DriveDetails> details(const QString& id) const;
+    [[nodiscard]] virtual QList<Drive> list() const = 0;
+    [[nodiscard]] virtual DriveService service() const = 0;
+    // What was read with the list, of a drive that is listed; a source that reads no more than the list says so.
+    [[nodiscard]] virtual std::optional<DriveDetails> details(const QString& id) const {
+        Q_UNUSED(id)
+        return std::nullopt;
+    }
 
     // Reads everything again, for what no signal tells: free space after writing. changed() follows when it differs.
-    void refresh();
+    virtual void refresh() = 0;
     // Opens the drive: mounted() or mount_failed() follows, never before mount() has returned. A drive mounted already
     // is left as it is, and only then is it known whether this user may write to it; when that answer takes longer
     // than DriveSources::patience, the mount is still reported, and the drive is listed read-only until it comes.
-    void mount(const QString& id);
+    virtual void mount(const QString& id) = 0;
     // Unmounts every part of the drive and, where it can, powers it off (a card: ejects it): ejected(), safe to unplug,
     // or eject_failed() follows, never before eject() has returned. Allowed on a locked drive. Takes as long as the
     // stick needs to write what is still in memory, up to minutes.
-    void eject(const QString& id);
+    virtual void eject(const QString& id) = 0;
     // Erases the whole drive, whatever its state: one partition with one empty file system on it (preparation.h).
     // prepared() or prepare_failed() follows, never before prepare() has returned. `seen` is the drive as the user saw
     // it when he said yes: one that differs in anything but its mounting is left as it is (DriveError::changed, gone).
     // Not mounted afterwards, unless another program does so. After gone, no_service and failed what was on it may be
     // lost; after any other failure it is not.
-    void prepare(const Drive& seen, const Preparation& preparation);
-
+    virtual void prepare(const Drive& seen, const Preparation& preparation) = 0;
     // Changes the name of the part with the files, which holds FAT or exFAT, and nothing else on the drive: renamed() or
     // rename_failed() follows, never before rename() has returned. `seen` is the drive as the user saw it, `label` a name
     // as fitted_label() gives it (empty: no name). Only a drive that is usable is renamed (never a warned or locked one:
@@ -251,7 +259,7 @@ public:
     // mounting is left as it is (DriveError::changed, gone). Its part with the files is unmounted for it, as a FAT drive
     // changed under a mounted file system can lose the new name again; the other parts stay as they are. It stays
     // unmounted, unless another program mounts it.
-    void rename(const Drive& seen, const QString& label);
+    virtual void rename(const Drive& seen, const QString& label) = 0;
 
 signals:
     // list() or service() changed.
@@ -264,6 +272,26 @@ signals:
     void prepare_failed(const QString& id, tidystick::DriveError error);
     void renamed(const QString& id);
     void rename_failed(const QString& id, tidystick::DriveError error);
+};
+
+// The computer's own, through UDisks.
+class Drives : public DriveSource {
+    Q_OBJECT
+
+public:
+    explicit Drives(QObject* parent = nullptr);
+    explicit Drives(DriveSources sources, QObject* parent = nullptr);
+    ~Drives() override;
+    Q_DISABLE_COPY_MOVE(Drives)
+
+    [[nodiscard]] QList<Drive> list() const override;
+    [[nodiscard]] DriveService service() const override;
+    [[nodiscard]] std::optional<DriveDetails> details(const QString& id) const override;
+    void refresh() override;
+    void mount(const QString& id) override;
+    void eject(const QString& id) override;
+    void prepare(const Drive& seen, const Preparation& preparation) override;
+    void rename(const Drive& seen, const QString& label) override;
 
 private:
     std::unique_ptr<DrivesPrivate> d;

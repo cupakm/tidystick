@@ -53,8 +53,8 @@ foreach(format metainfo deb rpm)
             ${tidystick_notes_date}
         OUTPUT_VARIABLE TIDYSTICK_NOTES_${upper} OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
 endforeach()
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS history/en.html history/de.html history/sk.html
-    tools/release_notes.py)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${tidystick_histories}
+    tools/release_notes.py tools/languages.py)
 
 install(FILES packaging/tidystick.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
 # What software centres show (summary, licence, description in three languages) comes from AppStream, not from the package.

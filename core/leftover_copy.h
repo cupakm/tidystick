@@ -20,19 +20,12 @@ public:
 
     [[nodiscard]] std::uintmax_t size() const { return m_size; }
 
-    struct Sharers {
-        // By their places in the DriveContents.
-        std::vector<int> files;
-        // Those of them that could not be read, and so cannot be copied.
-        std::vector<int> unreadable;
-        // A folder lies on them, or they cannot be read: it has to stay.
-        bool stays = false;
-    };
     // Compares the first bytes of its clusters with those of the files' clusters: of all in a file that came after it by
     // its dates or has its size, of some in the others. `entries` are the files to look at.
-    [[nodiscard]] Sharers sharers(const DriveContents& contents, const std::vector<int>& entries, const std::stop_token& stop);
+    [[nodiscard]] UnfinishedCopy compared_with(const DriveContents& contents, const std::vector<int>& entries,
+                                               const std::stop_token& stop);
 
-    // Whether anything was written to its clusters since sharers() or the last call; also when that cannot be
+    // Whether anything was written to its clusters since compared_with() or the last call; also when that cannot be
     // told.
     [[nodiscard]] bool is_written_over();
 
@@ -54,5 +47,8 @@ private:
     // Of the first bytes of each cluster that is read.
     std::vector<std::uint64_t> m_hashes;
 };
+
+// Finds the files on its clusters, for what is left on the drive (leftovers_on).
+void compare_with_files(Leftovers& leftovers, LeftoverCopy& copy, const DriveContents& contents, const std::stop_token& stop);
 
 } // namespace tidystick

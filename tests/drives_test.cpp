@@ -67,6 +67,12 @@ constexpr quint64 active_in_mbr = 0x80;
 constexpr quint64 active_in_gpt = 0x4;
 // What a USB 2 port negotiates, in Mbit/s.
 constexpr double usb_2_speed = 480;
+
+// What the system tells of a drive with so much free.
+std::optional<FreeSpace> told(qint64 bytes) {
+    constexpr qint64 cluster_bytes = 4096;
+    return FreeSpace{.bytes = bytes, .cluster_bytes = cluster_bytes};
+}
 // Where the calls that prepare a drive carry what, by UDisks' own order.
 constexpr qsizetype table_options_argument = 1;
 constexpr qsizetype start_argument = 0;
@@ -689,7 +695,7 @@ private:
                 .mounts = sys->filePath(u"mountinfo"_s),
                 .file_systems = sys->filePath(u"filesystems"_s),
                 .udev_data = sys->filePath(udev_folder),
-                .space = [this](const QString&) { return space.load(); },
+                .space = [this](const QString&) { return told(space.load()); },
                 .open_to_user = [this](const QString&) { return open_to_user.load(); },
                 .patience = answer_limit,
                 .settling = short_settling,
@@ -1139,7 +1145,7 @@ void DrivesTest::places_of_the_user() {
     fake->set_mounted(u"sdb1"_s, {place});
     const Drive drive = start_with_one();
     QCOMPARE(drive.mount_point, place);
-    QTRY_COMPARE(drives->list().first().free_space, std::optional(free_bytes));
+    QTRY_COMPARE(drives->list().first().free_space, told(free_bytes));
 }
 
 void DrivesTest::the_systems_disk_under_an_encrypted_part() {
@@ -1509,12 +1515,12 @@ void DrivesTest::refresh_reads_the_free_space() {
     fake->add_stick(u"sdb"_s);
     fake->set_mounted(u"sdb1"_s, {u"/media/me/STICK"_s});
     start();
-    QTRY_COMPARE(drives->list().first().free_space, std::optional(free_bytes));
+    QTRY_COMPARE(drives->list().first().free_space, told(free_bytes));
     space = 1;
     const QSignalSpy changed(drives.get(), &Drives::changed);
     drives->refresh();
     QTRY_COMPARE(changed.size(), 1);
-    QCOMPARE(drives->list().first().free_space, std::optional(qint64{1}));
+    QCOMPARE(drives->list().first().free_space, told(qint64{1}));
 }
 
 void DrivesTest::udisks_not_there_then_there() {
@@ -1600,7 +1606,7 @@ void DrivesTest::mounting() {
     QCOMPARE(mounted.first(), QVariantList({drive.id, u"/media/me/sdb1"_s}));
     QCOMPARE(fake->calls, {u"Mount sdb1"_s});
     QCOMPARE(drives->list().first().mount_point, u"/media/me/sdb1"_s);
-    QTRY_COMPARE(drives->list().first().free_space, std::optional(free_bytes));
+    QTRY_COMPARE(drives->list().first().free_space, told(free_bytes));
 }
 
 // Opened and renamed is the part that is shown.
@@ -1933,7 +1939,7 @@ void DrivesTest::a_mount_whose_answer_takes_too_long() {
     // A list read anew keeps it so.
     space = 1;
     drives->refresh();
-    QTRY_COMPARE(drives->list().first().free_space, std::optional(qint64{1}));
+    QTRY_COMPARE(drives->list().first().free_space, told(qint64{1}));
     QCOMPARE(drives->list().first().state, state);
     QCOMPARE(drives->list().first().reason, reason);
 }
@@ -2207,11 +2213,11 @@ void DrivesTest::space_after_a_failed_eject() {
     fake->add_stick(u"sdb"_s);
     fake->set_mounted(u"sdb1"_s, {u"/media/me/STICK"_s});
     const Drive drive = start_with_one();
-    QTRY_COMPARE(drives->list().first().free_space, std::optional(free_bytes));
+    QTRY_COMPARE(drives->list().first().free_space, told(free_bytes));
     fake->errors[u"Unmount sdb1"_s] = u"org.freedesktop.UDisks2.Error.DeviceBusy"_s;
     fake->effects[u"Unmount sdb1"_s] = [this] { space = 1; };
     QCOMPARE(eject(drive.id), std::pair(false, DriveError::busy));
-    QTRY_COMPARE(drives->list().first().free_space, std::optional(qint64{1}));
+    QTRY_COMPARE(drives->list().first().free_space, told(qint64{1}));
 }
 
 // A drive remounted at the same place after a prepare shows no old free space until the new answer comes.
@@ -2222,16 +2228,16 @@ void DrivesTest::the_free_space_of_a_remounted_drive_is_asked_anew() {
     const auto answers = std::make_shared<QSemaphore>();
     const auto asks = std::make_shared<std::atomic<int>>(0);
     DriveSources counting = sources();
-    counting.space = [asks, asked, answers](const QString&) -> std::optional<qint64> {
+    counting.space = [asks, asked, answers](const QString&) -> std::optional<FreeSpace> {
         asked->release();
         if (asks->fetch_add(1) > 0) {
             answers->acquire();
         }
-        return free_bytes;
+        return told(free_bytes);
     };
     drives = std::make_unique<Drives>(counting);
     QTRY_COMPARE(drives->list().size(), 1);
-    QTRY_COMPARE(drives->list().first().free_space, std::optional(free_bytes));
+    QTRY_COMPARE(drives->list().first().free_space, told(free_bytes));
     const Drive seen = drives->list().first();
     QVERIFY(prepare(seen).first);
     // Remounted at the same place, as a prepared drive is.
@@ -2242,7 +2248,7 @@ void DrivesTest::the_free_space_of_a_remounted_drive_is_asked_anew() {
     // The old free space is not shown while the new one is not answered.
     QCOMPARE(drives->list().first().free_space, std::nullopt);
     answers->release(many_answers);
-    QTRY_COMPARE(drives->list().first().free_space, std::optional(free_bytes));
+    QTRY_COMPARE(drives->list().first().free_space, told(free_bytes));
 }
 
 void DrivesTest::deleted_while_a_drive_is_asked() {
@@ -2251,7 +2257,7 @@ void DrivesTest::deleted_while_a_drive_is_asked() {
     const auto asked = std::make_shared<QSemaphore>();
     const auto answers = std::make_shared<QSemaphore>();
     DriveSources slow = sources();
-    slow.space = [asked, answers](const QString&) -> std::optional<qint64> {
+    slow.space = [asked, answers](const QString&) -> std::optional<FreeSpace> {
         asked->release();
         answers->acquire();
         throw std::runtime_error("surprise");
@@ -2268,7 +2274,7 @@ void DrivesTest::a_dying_drive_answers_in_the_end() {
     fake->set_mounted(u"sdb1"_s, {u"/media/me/STICK"_s});
     const auto answers = std::make_shared<QSemaphore>();
     DriveSources dying = sources();
-    dying.space = [answers](const QString&) -> std::optional<qint64> {
+    dying.space = [answers](const QString&) -> std::optional<FreeSpace> {
         answers->acquire();
         return std::nullopt;
     };
@@ -2300,12 +2306,12 @@ void DrivesTest::ejecting_waits_for_the_space_asked() {
     const auto asked = std::make_shared<QSemaphore>();
     const auto answers = std::make_shared<QSemaphore>();
     DriveSources slow = sources();
-    slow.space = [asked, answers](const QString& mount_point) -> std::optional<qint64> {
+    slow.space = [asked, answers](const QString& mount_point) -> std::optional<FreeSpace> {
         if (mount_point == "/media/me/SLOW"_L1) {
             asked->release();
             answers->acquire();
         }
-        return free_bytes;
+        return told(free_bytes);
     };
     drives = std::make_unique<Drives>(slow);
     QTRY_COMPARE(drives->list().size(), 2);
@@ -2332,12 +2338,12 @@ void DrivesTest::preparing_waits_for_the_space_asked() {
     const auto asked = std::make_shared<QSemaphore>();
     const auto answers = std::make_shared<QSemaphore>();
     DriveSources slow = sources();
-    slow.space = [asked, answers](const QString& mount_point) -> std::optional<qint64> {
+    slow.space = [asked, answers](const QString& mount_point) -> std::optional<FreeSpace> {
         if (mount_point == "/media/me/SLOW"_L1) {
             asked->release();
             answers->acquire();
         }
-        return free_bytes;
+        return told(free_bytes);
     };
     drives = std::make_unique<Drives>(slow);
     QTRY_COMPARE(drives->list().size(), 2);
@@ -2365,12 +2371,12 @@ void DrivesTest::renaming_waits_for_the_space_asked() {
     const auto asked = std::make_shared<QSemaphore>();
     const auto answers = std::make_shared<QSemaphore>();
     DriveSources slow = sources();
-    slow.space = [asked, answers](const QString& mount_point) -> std::optional<qint64> {
+    slow.space = [asked, answers](const QString& mount_point) -> std::optional<FreeSpace> {
         if (mount_point == "/media/me/SLOW"_L1) {
             asked->release();
             answers->acquire();
         }
-        return free_bytes;
+        return told(free_bytes);
     };
     drives = std::make_unique<Drives>(slow);
     QTRY_COMPARE(drives->list().size(), 2);
@@ -2654,7 +2660,7 @@ void DrivesTest::preparing() {
     fake->add_stick(u"sdc"_s);
     fake->set_mounted(u"sdc1"_s, {u"/media/me/OTHER"_s});
     const Drive seen = start().first();
-    QTRY_COMPARE(drives->list().first().free_space, free_bytes);
+    QTRY_COMPARE(drives->list().first().free_space, told(free_bytes));
     QVERIFY(prepare(seen, {.file_system = kind, .label = label}).first);
     QCOMPARE(fake->calls, (QStringList{u"CanFormat Manager"_s, u"Unmount sdb2"_s, u"Unmount sdb1"_s, u"Format sdb1"_s,
                                        u"Format sdb"_s, u"CreatePartitionAndFormat sdb"_s}));
@@ -3120,7 +3126,7 @@ void DrivesTest::renaming() {
     fake->set_mounted(u"sdc1"_s, {u"/media/me/OTHER"_s});
     const Drive seen = start().first();
     QCOMPARE(seen.label, u"OLD"_s);
-    QTRY_COMPARE(drives->list().first().free_space, free_bytes);
+    QTRY_COMPARE(drives->list().first().free_space, told(free_bytes));
     QVERIFY(rename(seen, label).first);
     // The drive is closed for it, and only this one; no table or file system is made anew.
     QCOMPARE(fake->calls, (QStringList{u"Unmount sdb1"_s, u"SetLabel sdb1"_s}));
@@ -3543,7 +3549,7 @@ void DrivesTest::a_medium_counted_anew_keeps_its_id_and_is_opened_anew() {
     add_numbered_stick();
     const Drive before = start_with_one();
     QVERIFY(mount(before.id).first);
-    QTRY_COMPARE(drives->list().first().free_space, std::optional(free_bytes));
+    QTRY_COMPARE(drives->list().first().free_space, told(free_bytes));
     if (read_only) {
         write(u"mountinfo"_s, u"36 25 8:17 / /media/me/sdb1 ro - vfat /dev/sdb1 ro"_s);
     }

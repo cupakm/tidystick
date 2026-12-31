@@ -3,6 +3,16 @@ SPDX-FileCopyrightText: 2026 Marek Cupak
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <p>Čo sa v ktorom vydaní zmenilo, od najnovšieho, s dňom vydania.</p>
+<h3>1.2.10 (2026-12-31)</h3>
+<ul>
+<li>Keď ste kľúč alebo kartu vytiahli práve vtedy, keď Tidystick upratoval po zastavenom alebo neúspešnom zápise, mohli ste v zriedkavých prípadoch pri neskoršom zápise prísť o iný súbor. Už sa to nestane.</li>
+<li>Okno teraz počíta miesto rovnako ako zápis: keď by sa zápis pre nedostatok miesta odmietol, hlási, že nové súbory presahujú miesto alebo že voľného miesta je primálo (veľkosť zvukových súborov, ktoré sa ešte len majú previesť, je odhad). Predtým počítalo inak, takže sa zápis mohol odmietnuť, hoci okno ukazovalo voľné miesto, alebo okno hlásilo nedostatok miesta pri súboroch, ktoré by sa zmestili. Poškodený zvukový súbor, ktorý udáva nesprávnu dĺžku, sa už nepočíta ako obrovský.</li>
+<li>Na kľúči alebo karte so systémom exFAT, kde nebolo takmer žiadne voľné miesto, sa zápis mohol zastaviť v polovici, lebo Linux nenašiel posledné voľné miesta. Taký zápis sa teraz odmietne skôr, než sa čokoľvek zmení: potrebuje o niečo viac voľného miesta, než zaberú súbory, na väčšine kľúčov a kariet asi 2 až 8 MB.</li>
+<li>Zvukový súbor, o ktorom sa ukáže, že vo vybranom formáte už je, sa už neprevádza ešte raz, čo zhoršovalo kvalitu; jeho zvuk zostane, aký je, a okno oznámi, koľko takých súborov bolo.</li>
+<li>Zvukový súbor, ktorý sa nepodarilo previesť, si po zastavenom zápise drží svoje miesto v zozname aj vtedy, keď zostal pod názvom ako „skladba (2)“, a názov, ktorý ste napísali, už nestratí to, čo je za jeho poslednou bodkou.</li>
+<li>Keď kľúč alebo kartu zmenil iný program, priečinok, ktorý ste presunuli a premenovali, sa mohol považovať za kôš a „Vyprázdniť kôš“ by potom zmazalo jeho súbory. Teraz sa vráti na svoje pôvodné miesto.</li>
+<li>Keď sú otvorené dve okná, každé teraz ukazuje veľkosti a prevádza podľa jedných nastavení: podľa tých, s ktorými sa otvorilo, alebo podľa tých, ktoré sa odvtedy ukázali alebo vybrali v jeho okne nastavení.</li>
+</ul>
 <h3>1.2.8 (2026-12-27)</h3>
 <ul>
 <li>V zriedkavých prípadoch sa súbor, ktorý ste vložili do niektorého z vlastných pracovných priečinkov Tidysticku na kľúči (TIDYSTK3, TIDYSTK4 alebo TIDYSTK5), v zozname neukázal a ďalší zápis ho zmazal. Taký súbor sa teraz v zozname ukáže a zostane, okrem prípadu, keď sa nedá odlíšiť od nedokončenej kópie súboru z kľúča.</li>

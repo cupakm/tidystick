@@ -28,7 +28,7 @@ int main(int argc, char** argv) {
     QGuiApplication::setDesktopFileName(QStringLiteral("tidystick"));
     QGuiApplication::setWindowIcon(tidystick::app_icon());
     tidystick::install_translations(*QCoreApplication::instance(), tidystick::messages_locale_from_environment());
-    tidystick::SystemDrives drives;
+    tidystick::Drives drives;
     tidystick::MainWindow window(drives);
     window.show();
     const int status = QCoreApplication::exec();

@@ -2,16 +2,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "arrangement.h"
 #include "boot_files.h"
+#include "drive_contents.h"
 #include "drive_model.h"
 #include "drive_names.h"
+#include "drive_report.h"
 #include "drive_texts.h"
+#include "drive_view.h"
 #include "files_to_copy.h"
 #include "incoming.h"
 
 #include <QAbstractItemModelTester>
 #include <QDir>
 #include <QFile>
+#include <QLineEdit>
 #include <QMimeData>
+#include <QScopeGuard>
 #include <QSet>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -30,6 +35,7 @@
 #include <random>
 #include <ranges>
 #include <set>
+#include <tuple>
 #include <unistd.h>
 
 using namespace Qt::StringLiterals;
@@ -44,6 +50,8 @@ constexpr std::uintmax_t size_of_new = 50;
 // A song of 100 s at 256 kbit/s (the MP3 setting by default) holds 3.2 MB.
 constexpr auto song_length = std::chrono::seconds(100);
 constexpr std::uintmax_t mp3_of_the_song = 3'200'000;
+// Of a FLAC as long: a size that its length is true for.
+constexpr std::uintmax_t size_of_a_song = 9'000'000;
 constexpr std::int64_t time_of_new = 1'000'000'000;
 constexpr std::int64_t time_of_top = 900'000'000;
 // More than FAT's two seconds.
@@ -64,6 +72,11 @@ constexpr qsizetype number_prefix_size = 3;
 QStringList& entries_on_drives() {
     static QStringList entries;
     return entries;
+}
+
+// The room of the write, as if each cluster were a byte.
+PlanRoom bytes_of(const Arrangement& list) {
+    return list.room({}, {}, 1);
 }
 
 std::uintmax_t size_of(const QString& file) {
@@ -822,6 +835,25 @@ private slots:
         QCOMPARE(fault_in(name, {}) == NameFault::none, name == fitting);
     }
 
+    // Its files would be taken for deleted ones.
+    void a_new_folder_at_the_top_is_never_called_like_a_trash() {
+        for (const QString& name : {u".Trash"_s, u".Trash-1000"_s}) {
+            QCOMPARE(fault_in(name, {.folder = true}), NameFault::reserved);
+            QCOMPARE(name_for_drive(name, {.folder = true}), name + u'_');
+            QCOMPARE(fault_in(name, {}), NameFault::none);
+            QCOMPARE(fault_in(name, {.path = {u"d"_s}, .folder = true}), NameFault::none);
+        }
+        // The longest name there is, with no room for a sign more.
+        constexpr qsizetype longest_name = 255;
+        const QString trash = u".Trash-"_s;
+        const QString longest = trash + QString(longest_name - trash.size(), u'1');
+        Arrangement list(drive({u"a"_s}));
+        list.apply(list.add(Incoming{{folder(longest)}, {}}, top_entry, 0, DuplicatePolicy::leave_out));
+        const int added = list.children(top_entry).front();
+        QVERIFY(!list.is_trash(added));
+        QCOMPARE(list.name(added).size(), longest_name);
+    }
+
     void boot_names_are_plain_for_folders_and_elsewhere() {
         QCOMPARE(name_for_drive(u"boot"_s, {}), u"boot"_s);
         QCOMPARE(name_for_drive(u"bootmgr"_s, {.folder = true}), u"bootmgr"_s);
@@ -955,6 +987,11 @@ private slots:
         QVERIFY(list.move({find(list, u"song.efi"_s)}, find(list, u"EFI"_s), 0).boot_files.empty());
         const Arrangement plain(drive({u"d/"_s, u"d/boot/"_s, u"d/boot/song"_s}));
         QVERIFY(plain.move({find(plain, u"boot"_s)}, top_entry, 0).boot_files.empty());
+        // That is what is said of a name that is taken as well.
+        const Arrangement both(drive({u"efi/"_s, u"d/"_s, u"d/EFI/"_s, u"d/EFI/song.efi"_s}));
+        const auto refused = both.move({find(both, u"EFI"_s)}, top_entry, 0);
+        QCOMPARE(refused.boot_files, QStringList{u"EFI"_s});
+        QVERIFY(refused.name_taken.empty());
     }
 
     void a_moved_folder_takes_its_chosen_files_along() {
@@ -969,6 +1006,30 @@ private slots:
         const int trash = find(list, u".Trash-1000"_s);
         QVERIFY(list.move({find(list, u"a"_s)}, trash, 0).change.empty());
         QVERIFY(list.add(Incoming{{file(u"n"_s)}, {}}, trash, -1, DuplicatePolicy::leave_out).empty());
+    }
+
+    // The list and its model have one answer, also in the flags by which the view lets the pointer drop on a row.
+    void entries_come_only_into_a_folder_that_takes_them() {
+        DriveContents contents = drive({u"a"_s, u"d/"_s, u".Trash-1000/"_s, u"gone/"_s, u"m/"_s, u"b"_s});
+        constexpr std::size_t mounted = 5;
+        contents.entries[mounted].other_drive = true;
+        DriveModel model;
+        model.set_arrangement(Arrangement(contents));
+        model.delete_entries({find(model.arrangement(), u"gone"_s)});
+        const int moved = find(model.arrangement(), u"a"_s);
+        const std::unique_ptr<QMimeData> dragged(model.mimeData({model.index_of(moved)}));
+        for (const QString& name : {u"d"_s, u".Trash-1000"_s, u"gone"_s, u"m"_s, u"b"_s}) {
+            const int entry = find(model.arrangement(), name);
+            const QModelIndex index = model.index_of(entry);
+            const bool takes = name == u"d"_s;
+            Arrangement list = model.arrangement();
+            QCOMPARE(model.flags(index).testFlag(Qt::ItemIsDropEnabled), takes);
+            if (list.entry(entry).folder) {
+                QCOMPARE(model.canDropMimeData(dragged.get(), Qt::MoveAction, -1, -1, index), takes);
+                QCOMPARE(!list.move({moved}, entry, 0).change.empty(), takes);
+                QCOMPARE(!list.add(Incoming{{file(u"new"_s)}, {}}, entry, 0, DuplicatePolicy::leave_out).empty(), takes);
+            }
+        }
     }
 
     void sorts_by_name_and_date() {
@@ -1008,24 +1069,50 @@ private slots:
         QCOMPARE(list.name_before(find(list, u"q_r"_s)), u"q:r"_s);
         QCOMPARE(marks(list), (QStringList{u"n_:New"_s, u"q_r:New"_s, u"d:Changed inside"_s, u"z:New"_s, u"y:New"_s}));
         QCOMPARE(files_to_copy(list), 3);
-        QCOMPARE(list.bytes_to_copy(), 3 * size_of_new);
+        QCOMPARE(bytes_of(list).new_files, 3 * size_of_new);
         both.apply(both.add(incoming, top_entry, -1, DuplicatePolicy::keep_both));
         QCOMPARE(text(both), u"a d(x x (2) y) a (2) n_(z) q_r"_s);
 
-        QVERIFY(list.take_out({find(list, u"a"_s)}).empty());
-        QVERIFY(list.take_out({find(list, u"n_"_s), find(list, u"a"_s)}).empty());
-        list.apply(list.take_out({find(list, u"n_"_s), find(list, u"y"_s)}));
+        QVERIFY(!list.are_new({find(list, u"a"_s)}));
+        QVERIFY(!list.are_new({find(list, u"n_"_s), find(list, u"a"_s)}));
+        QVERIFY(list.are_new({find(list, u"n_"_s), find(list, u"y"_s)}));
+        list.apply(list.delete_entries({find(list, u"n_"_s), find(list, u"y"_s)}));
         QCOMPARE(text(list), u"a q_r d(x)"_s);
         list.apply(list.add(Incoming{{folder(u"n"_s)}, {}}, top_entry, -1, DuplicatePolicy::leave_out));
         list.apply(list.move({find(list, u"a"_s)}, find(list, u"n"_s), 0).change);
         // A file from the drive is in it.
-        QVERIFY(list.take_out({find(list, u"n"_s)}).empty());
+        QVERIFY(!list.are_new({find(list, u"n"_s)}));
     }
 
     void two_dropped_files_of_one_name_both_come() {
         Arrangement list(drive({}));
         list.apply(list.add(Incoming{{file(u"a"_s), file(u"A"_s)}, {}}, top_entry, -1, DuplicatePolicy::leave_out));
         QCOMPARE(text(list), u"a A (2)"_s);
+    }
+
+    // The question's number is what "Leave those out" leaves out.
+    void asks_about_as_many_as_are_left_out() {
+        DriveContents contents = drive({u"a"_s, u"d/"_s, u"d/x"_s, u"f/"_s, u"e"_s, u"gone"_s, u"m/"_s});
+        contents.entries.back().other_drive = true;
+        Arrangement list(contents);
+        list.apply(list.delete_entries({find(list, u"gone"_s)}));
+        const Incoming incoming{{file(u"a"_s), file(u"A"_s), folder(u"d"_s), file(u"x"_s, 2), folder(u"D"_s), file(u"X"_s, 4),
+                                 file(u"f"_s), folder(u"e"_s), file(u"x"_s, 7), file(u"gone"_s), folder(u"m"_s), file(u"x"_s, 10),
+                                 folder(u"n"_s), file(u"y"_s, 12), folder(u"N"_s), file(u"y"_s, 14)},
+                                {}};
+        constexpr int left_out = 4;
+        QCOMPARE(list.count_duplicates(incoming, top_entry), left_out);
+        const std::size_t before = list.plan().size();
+        Arrangement both = list;
+        list.apply(list.add(incoming, top_entry, -1, DuplicatePolicy::leave_out));
+        both.apply(both.add(incoming, top_entry, -1, DuplicatePolicy::keep_both));
+        QCOMPARE(both.plan().size() - list.plan().size(), std::size_t{left_out});
+        // The folders d, D and N merged.
+        constexpr std::size_t merged = 3;
+        QCOMPARE(both.plan().size() - before, incoming.entries.size() - merged);
+        QVERIFY(check_plan(list));
+        QVERIFY(check_plan(both));
+        QCOMPARE(text(list), u"a d(x) f() e gone m() f (2) e (2)(x) gone m (2)(x) n(y y (2))"_s);
     }
 
     void a_folder_over_a_file_of_its_name_is_no_duplicate() {
@@ -1318,7 +1405,7 @@ private slots:
         QVERIFY(list.differs_from_drive());
         QVERIFY(list.has_deletions());
         QCOMPARE(list.deletions(), std::vector<int>{find(list, u"d"_s)});
-        QCOMPARE(list.bytes_to_delete(), size_of(u"d/x"_s) + size_of(u"d/y"_s));
+        QCOMPARE(bytes_of(list).deleted_first, size_of(u"d/x"_s) + size_of(u"d/y"_s));
         const DrivePlan plan = list.write_plan();
         QCOMPARE(plan.front().children, (std::vector<int>{find(list, u"a"_s), find(list, u"b"_s)}));
         QVERIFY(plan[static_cast<std::size_t>(find(list, u"d"_s))].deleted);
@@ -1389,6 +1476,8 @@ private slots:
         QCOMPARE(list.mark(trash), Mark::inside);
         QVERIFY(list.delete_entries({trash}).empty());
         QCOMPARE(list.deletions().size(), std::size_t{2});
+        QCOMPARE(list.deleted_counts().files, 2);
+        QCOMPARE(list.deleted_counts().folders, 1);
         QVERIFY(check_plan(list));
         list.take_back(change);
         QVERIFY(list.has_trash_to_empty());
@@ -1693,7 +1782,9 @@ private slots:
         list.apply(list.delete_entries({find(list, u"f"_s)}));
         QCOMPARE(list.deletions(), std::vector<int>{find(list, u"a"_s)});
         QCOMPARE(list.path_on_drive(find(list, u"a"_s)), u"a"_s);
-        QCOMPARE(list.bytes_to_copy(), std::uintmax_t{0});
+        QCOMPARE(list.deleted_counts().files, 1);
+        QCOMPARE(list.deleted_counts().folders, 0);
+        QCOMPARE(bytes_of(list).new_files, std::uintmax_t{0});
         QCOMPARE(files_to_copy(list), 0);
     }
 
@@ -1743,35 +1834,46 @@ private slots:
 
     // A converted song takes the room of its converted copy, by its length; an original it replaces is freed at the end.
     void counts_a_converted_song_at_its_likely_size() {
-        Arrangement list(drive({u"a.flac"_s, u"b.flac"_s}));
-        list.apply(list.add(Incoming{{file(u"c.flac"_s)}, {}}, top_entry, 0, DuplicatePolicy::leave_out));
+        DriveContents contents = drive({u"a.flac"_s, u"b.flac"_s});
+        contents.entries[1].size = size_of_a_song;
+        Arrangement list(contents);
+        IncomingEntry added = file(u"c.flac"_s);
+        added.size = size_of_a_song;
+        list.apply(list.add(Incoming{{added}, {}}, top_entry, 0, DuplicatePolicy::leave_out));
         list.apply(list.convert({find(list, u"a.flac"_s), find(list, u"c.flac"_s)}, AudioFormat::mp3).change);
         // Before the tags are read: at the source's size.
-        QCOMPARE(list.bytes_to_copy(), size_of(u"a.flac"_s) + size_of_new);
+        QCOMPARE(bytes_of(list).new_files, 2 * size_of_a_song);
         for (const QString& name : {u"a.mp3"_s, u"c.mp3"_s}) {
             list.set_tags(find(list, name), AudioTags{.format = AudioFormat::flac, .length = song_length});
         }
-        QCOMPARE(list.bytes_to_copy(), 2 * mp3_of_the_song);
-        QCOMPARE(list.bytes_to_delete(), size_of(u"a.flac"_s));
-        QCOMPARE(list.bytes_to_delete_first(), std::uintmax_t{0});
+        QCOMPARE(bytes_of(list).new_files, 2 * mp3_of_the_song);
+        QCOMPARE(bytes_of(list).deleted_after, size_of_a_song);
+        QCOMPARE(bytes_of(list).deleted_first, std::uintmax_t{0});
+        // One that states a length no song of its size has.
+        list.set_tags(find(list, u"b.flac"_s), AudioTags{.format = AudioFormat::flac, .length = song_length});
+        list.apply(list.convert({find(list, u"b.flac"_s)}, AudioFormat::mp3).change);
+        QCOMPARE(bytes_of(list).new_files, 2 * mp3_of_the_song + mp3_of_the_song / song_length.count());
         // A deleted file whose name the converted copy takes goes only once that is whole.
         Arrangement replacing(drive({u"a.mp3"_s, u"a.flac"_s, u"d/"_s, u"d/a.mp3"_s}));
         replacing.apply(replacing.delete_entries({find(replacing, u"a.mp3"_s), find(replacing, u"d"_s)}));
         replacing.apply(replacing.convert({find(replacing, u"a.flac"_s)}, AudioFormat::mp3).change);
-        QCOMPARE(replacing.bytes_to_delete(), size_of(u"a.mp3"_s) + size_of(u"a.flac"_s) + size_of(u"d/a.mp3"_s));
-        QCOMPARE(replacing.bytes_to_delete_first(), size_of(u"d/a.mp3"_s));
+        QCOMPARE(bytes_of(replacing).deleted_after, size_of(u"a.mp3"_s) + size_of(u"a.flac"_s));
+        QCOMPARE(bytes_of(replacing).deleted_first, size_of(u"d/a.mp3"_s));
     }
 
     // The Size column: what the write leaves, so a converted song at its likely size, in its folders too.
     void lists_a_converted_song_at_its_likely_size() {
         DriveModel model;
         const QAbstractItemModelTester tester(&model, QAbstractItemModelTester::FailureReportingMode::QtTest);
-        model.set_arrangement(Arrangement(drive({u"d/"_s, u"d/a.flac"_s, u"d/b"_s})));
+        DriveContents contents = drive({u"d/"_s, u"d/a.flac"_s, u"d/b"_s});
+        contents.entries[2].size = size_of_a_song;
+        model.set_arrangement(Arrangement(contents));
         const Arrangement& list = model.arrangement();
         const int album = find(list, u"d"_s);
         const int song = find(list, u"a.flac"_s);
+        QCOMPARE(song, 2);
         model.convert({song}, AudioFormat::mp3);
-        QCOMPARE(list.listed_size(album), size_of(u"d/a.flac"_s) + size_of(u"d/b"_s));
+        QCOMPARE(list.listed_size(album), size_of_a_song + size_of(u"d/b"_s));
         QList<int> resized;
         connect(&model, &DriveModel::dataChanged, this, [&resized](const QModelIndex& first, const QModelIndex& last) {
             if (first.column() <= DriveModel::size_column && last.column() >= DriveModel::size_column) {
@@ -1792,7 +1894,7 @@ private slots:
         QCOMPARE(model.index_of(song, DriveModel::size_column).data().toString(), file_size_text(mp3_of_the_song / 2));
         // To be deleted, it takes what it takes on the drive now.
         model.delete_entries({album});
-        QCOMPARE(list.listed_size(album), size_of(u"d/a.flac"_s) + size_of(u"d/b"_s));
+        QCOMPARE(list.listed_size(album), size_of_a_song + size_of(u"d/b"_s));
     }
 
     // Qt takes a tooltip that looks like HTML for that.
@@ -1829,8 +1931,8 @@ private slots:
         Arrangement list(drive({u"a"_s, u"b"_s}));
         list.apply(list.delete_entries({find(list, u"a"_s), find(list, u"b"_s)}));
         list.apply(list.add(Incoming{{file(u"a"_s)}, {}}, top_entry, 0, DuplicatePolicy::leave_out));
-        QCOMPARE(list.bytes_to_delete(), size_of(u"a"_s) + size_of(u"b"_s));
-        QCOMPARE(list.bytes_to_delete_first(), size_of(u"b"_s));
+        QCOMPARE(bytes_of(list).deleted_after, size_of(u"a"_s));
+        QCOMPARE(bytes_of(list).deleted_first, size_of(u"b"_s));
     }
 
     void a_name_that_is_no_audio_files_shows_no_tags_and_gets_them_back() {
@@ -2460,6 +2562,149 @@ private slots:
         QVERIFY(!apple.loses_more(find(apple, u"l.m4a"_s)));
     }
 
+    // Marked before its contents were read, for the format they then show: the mark counts as none, whatever undo and redo do
+    // with it, and the file is written as it is.
+    void a_song_is_not_converted_to_the_format_it_turns_out_to_have() {
+        const AudioTags aac{.format = AudioFormat::aac, .length = song_length, .in_mp4 = true};
+        Arrangement list(drive({u"a.m4a"_s, u"b.m4b"_s, u"z"_s}));
+        const int song = find(list, u"a.m4a"_s);
+        const int book = find(list, u"b.m4b"_s);
+        const Arrangement::Change marking = list.convert({song}, AudioFormat::aac).change;
+        list.apply(marking);
+        QCOMPARE(list.conversion(song), AudioFormat::aac);
+        QCOMPARE(list.mark(song), Mark::converted);
+        list.set_tags(song, aac);
+        list.update_marks();
+        const auto is_as_it_was = [&list, song] {
+            const DrivePlan plan = list.write_plan();
+            const bool converts = plan.size() != list.plan().size() || plan.at(static_cast<std::size_t>(song)).conversion ||
+                                  plan.at(static_cast<std::size_t>(song)).deleted;
+            return !converts && !list.conversion(song) && marks(list).isEmpty() && !list.differs_from_drive() && list.conversions().empty() &&
+                   list.replaced_by_conversions().empty() && !list.has_lossy_conversions() &&
+                   list.listed_size(song) == size_of(u"a.m4a"_s) && !bytes_of(list).has_new_files;
+        };
+        QVERIFY(is_as_it_was());
+        QCOMPARE(list.converted_already(), (std::map<AudioFormat, int>{{AudioFormat::aac, 1}}));
+        QCOMPARE(list.convert({song}, AudioFormat::aac).same_format, 1);
+        list.take_back(marking);
+        QVERIFY(is_as_it_was());
+        list.apply(marking);
+        QVERIFY(is_as_it_was());
+
+        // Another format, or a name, is a wish like any other.
+        const Arrangement::Change other = list.convert({song}, AudioFormat::mp3).change;
+        list.apply(other);
+        QCOMPARE(list.conversions(), (std::map<AudioFormat, int>{{AudioFormat::mp3, 1}}));
+        list.take_back(other);
+        QVERIFY(is_as_it_was());
+        list.apply(list.rename(song, u"c.m4a"_s));
+        QCOMPARE(marks(list), QStringList{u"c.m4a:Renamed"_s});
+        QCOMPARE(list.write_plan().size(), list.plan().size());
+
+        // A drive read again whose titles are not read yet knows it still.
+        list.apply(list.convert({book}, AudioFormat::aac).change);
+        list.set_tags(book, aac);
+        const Arrangement kept = list.rebased(drive({u"c.m4a=a.m4a"_s, u"b.m4a=b.m4b"_s, u"z"_s}));
+        QCOMPARE(text(kept), u"c.m4a b.m4a z"_s);
+        QVERIFY(kept.conversions().empty());
+        QVERIFY(!kept.differs_from_drive());
+
+        // Nor is it taken for its own copy where a write that was stopped had found that out by itself.
+        Arrangement unread(drive({u"b.m4b"_s, u"z"_s}));
+        unread.apply(unread.convert({find(unread, u"b.m4b"_s)}, AudioFormat::aac).change);
+        const Arrangement stopped = unread.rebased(drive({u"b.m4a=b.m4b"_s, u"z"_s}));
+        QVERIFY(!stopped.has_deletions());
+        QCOMPARE(stopped.conversion(find(stopped, u"b.m4a"_s)), AudioFormat::aac);
+
+        // One of the computer is copied as it is. FLAC in an Ogg file still becomes a FLAC file, as its name says by then.
+        Arrangement added(drive({u"z"_s}));
+        added.apply(added.add(Incoming{{file(u"n.m4a"_s), file(u"o.oga"_s)}, {}}, top_entry, 0, DuplicatePolicy::leave_out));
+        const int new_song = find(added, u"n.m4a"_s);
+        const int ogg = find(added, u"o.oga"_s);
+        added.apply(added.convert({new_song}, AudioFormat::aac).change);
+        added.apply(added.convert({ogg}, AudioFormat::flac).change);
+        added.set_tags(new_song, aac);
+        added.set_tags(ogg, AudioTags{.format = AudioFormat::flac, .in_ogg = true});
+        QCOMPARE(added.conversions(), (std::map<AudioFormat, int>{{AudioFormat::flac, 1}}));
+        QVERIFY(!added.write_plan().at(static_cast<std::size_t>(new_song)).conversion);
+        QCOMPARE(bytes_of(added).new_files, size_of_new + added.listed_size(ogg));
+    }
+
+    // A bare AAC stream is another kind of file than the .m4a, and FLAC in an Ogg file than the .flac: each is converted,
+    // whether it was marked before its contents were read or after.
+    void a_song_in_another_kind_of_file_is_converted_to_its_own_format() {
+        struct Case {
+            QString name;
+            QString converted;
+            AudioFormat format;
+            AudioTags tags;
+        };
+        const std::array<Case, 2> cases{
+            {{u"a.aac"_s, u"a.m4a"_s, AudioFormat::aac, AudioTags{.format = AudioFormat::aac, .length = song_length}},
+             {u"o.oga"_s, u"o.flac"_s, AudioFormat::flac,
+              AudioTags{.format = AudioFormat::flac, .length = song_length, .in_ogg = true}}}};
+        for (const Case& one : cases) {
+            Arrangement list(drive({one.name}));
+            const int song = find(list, one.name);
+            QCOMPARE(list.convert({song}, one.format).same_format, 0);
+            list.set_tags(song, one.tags);
+            const Arrangement::Converted converted = list.convert({song}, one.format);
+            QCOMPARE(converted.same_format, 0);
+            list.apply(converted.change);
+            QCOMPARE(text(list), one.converted);
+            QCOMPARE(list.conversion(song), one.format);
+            QCOMPARE(list.convert({song}, one.format).same_format, 1);
+            // Its own format takes back a mark for another one, as it does for every song.
+            list.apply(list.convert({song}, AudioFormat::mp3).change);
+            list.apply(list.convert({song}, one.format).change);
+            QCOMPARE(text(list), one.name);
+            QVERIFY(!list.differs_from_drive());
+        }
+        // What the contents do not tell, the ending does.
+        Arrangement unknown(drive({u"w.wav"_s}));
+        unknown.set_tags(find(unknown, u"w.wav"_s), AudioTags{});
+        QCOMPARE(unknown.convert({find(unknown, u"w.wav"_s)}, AudioFormat::wav).same_format, 1);
+    }
+
+    // Until the contents are read the ending tells the format, as far as it can.
+    void an_ending_tells_the_format_of_a_song_that_is_not_read_yet() {
+        const Arrangement list(drive({u"a.aif"_s, u"b.AIFF"_s, u"c.m4a"_s, u"d.m4b"_s, u"e.oga"_s, u"f.mp3"_s, u"g.mp3.txt"_s}));
+        const auto format = [&list](const QString& name) { return list.source_format(find(list, name)); };
+        QCOMPARE(format(u"a.aif"_s), AudioFormat::aiff);
+        QCOMPARE(format(u"b.AIFF"_s), AudioFormat::aiff);
+        QCOMPARE(format(u"f.mp3"_s), AudioFormat::mp3);
+        for (const QString& name : {u"c.m4a"_s, u"d.m4b"_s, u"e.oga"_s, u"g.mp3.txt"_s}) {
+            QCOMPARE(format(name), AudioFormat::unknown);
+        }
+    }
+
+    // What follows a dot far from the end is no ending, for the details window and for what Rename chooses either.
+    void a_long_rest_behind_a_dot_is_no_ending() {
+        const QString name = u"Live. A long title without an ending"_s;
+        const DriveContents contents = drive({name, u"a.MP3"_s, u".hidden"_s});
+        QStringList endings;
+        std::ranges::transform(report_on(contents).types, std::back_inserter(endings), &FileType::ending);
+        endings.sort();
+        QCOMPARE(endings, (QStringList{QString(), u"mp3"_s}));
+
+        DriveModel model;
+        model.set_arrangement(Arrangement(contents));
+        DriveView view(model);
+        view.show();
+        const auto chosen_to_rename = [&view](int entry) {
+            view.rename(entry);
+            const auto* editor = view.findChild<QLineEdit*>();
+            // The choice is made once the editor is open.
+            QCoreApplication::processEvents();
+            const QString chosen = editor == nullptr ? QString() : editor->selectedText();
+            static_cast<void>(view.finish_editing());
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            return chosen;
+        };
+        QCOMPARE(chosen_to_rename(find(model.arrangement(), name)), name);
+        QCOMPARE(chosen_to_rename(find(model.arrangement(), u"a.MP3"_s)), u"a"_s);
+    }
+
     void a_conversion_carries_over_to_a_song_as_it_was_marked() {
         Arrangement list(drive({u"a.flac"_s, u"b.flac"_s}));
         list.apply(list.convert({find(list, u"a.flac"_s), find(list, u"b.flac"_s)}, AudioFormat::mp3).change);
@@ -2568,6 +2813,67 @@ private slots:
         const Arrangement other = list.rebased(drive({u"2.mp3"_s, u"x/"_s, u"x/Song.flac=other"_s}));
         QCOMPARE(text(other), u"2.mp3 x(Song.flac)"_s);
         QVERIFY(!other.conversion(find(other, u"Song.flac"_s)));
+    }
+
+    // Nor does it lose its place where the write gave it a number, as a new file took the name its conversion freed or as
+    // that name was too long for the drive.
+    void a_song_that_was_not_converted_is_known_under_a_free_name() {
+        Arrangement list(drive({u"a.flac"_s, u"z"_s}));
+        list.apply(list.convert({find(list, u"a.flac"_s)}, AudioFormat::mp3).change);
+        list.apply(list.add(Incoming{{file(u"a.flac"_s), file(u"b"_s)}, {}}, top_entry, 1, DuplicatePolicy::leave_out));
+        QCOMPARE(text(list), u"a.mp3 a.flac b z"_s);
+        // Stopped before the new ones were there. What took the second name as well may be gone by now.
+        for (const QString& left : {u"a (2).flac"_s, u"a (3).flac"_s}) {
+            const Arrangement kept = list.rebased(drive({u"z"_s, left + u"=a.flac"_s}));
+            QCOMPARE(text(kept), text(list));
+            QCOMPARE(kept.conversions(), (std::map<AudioFormat, int>{{AudioFormat::mp3, 1}}));
+            QCOMPARE(kept.path_on_drive(find(kept, u"a.mp3"_s)), left);
+            QVERIFY(!kept.has_deletions());
+        }
+        // Another file of such a name is not it.
+        const Arrangement other = list.rebased(drive({u"z"_s, u"a (2).flac=other"_s}));
+        QCOMPARE(text(other), u"a.flac b z a (2).flac"_s);
+        QVERIFY(other.conversions().empty());
+
+        constexpr qsizetype longest_name_size = too_long_name_size - 1;
+        const QString mp3 = u".mp3"_s;
+        const QString numbered_flac = u" (2).flac"_s;
+        const QString name = QString(longest_name_size - mp3.size(), u'x') + mp3;
+        list.apply(list.rename(find(list, u"a.mp3"_s), name));
+        const QString cut = QString(longest_name_size - numbered_flac.size(), u'x') + numbered_flac;
+        const Arrangement shortened = list.rebased(drive({u"z"_s, cut + u"=a.flac"_s}));
+        QCOMPARE(text(shortened), text(list));
+        QCOMPARE(shortened.conversion(find(shortened, name)), AudioFormat::mp3);
+        // Nor does one changed since get a name the drive cannot hold.
+        QCOMPARE(text(list.rebased(drive({u"a.flac=changed"_s, u"z"_s}))), cut + u" a.flac b z"_s);
+    }
+
+    // The song that stands under a number is there, so an older copy of it that is marked for deletion goes: it is not all
+    // there is of the song.
+    void an_older_copy_goes_beside_a_song_that_was_not_converted() {
+        const DriveContents before = songs({u"a.flac"_s, u"old.mp3"_s});
+        Arrangement list(before);
+        list.apply(list.delete_entries({find(list, u"old.mp3"_s)}));
+        list.apply(list.convert({find(list, u"a.flac"_s)}, AudioFormat::mp3).change);
+        list.apply(list.add(Incoming{{file(u"a.flac"_s)}, {}}, top_entry, -1, DuplicatePolicy::leave_out));
+        QCOMPARE(deleted_paths(list.rebased(songs({u"old.mp3"_s, u"a (2).flac=a.flac"_s}))), QStringList{u"old.mp3"_s});
+        // Without it that copy may be all there is.
+        QVERIFY(!list.rebased(songs({u"old.mp3"_s})).has_deletions());
+    }
+
+    // What follows a dot in a name that was typed for a converted song is no ending of its: nothing of the name is lost.
+    void a_typed_name_stays_whole_without_the_conversion() {
+        for (const QString& typed : {u"Live. A long title without an ending"_s, u"Song Vol. 2"_s}) {
+            Arrangement list(drive({u"a.flac"_s, u"z"_s}));
+            const int song = find(list, u"a.flac"_s);
+            list.apply(list.convert({song}, AudioFormat::mp3).change);
+            list.apply(list.rename(song, typed));
+            const Arrangement kept = list.rebased(drive({u"z"_s, typed + u".flac=a.flac"_s}));
+            QCOMPARE(text(kept), text(list));
+            QCOMPARE(kept.conversion(find(kept, typed)), AudioFormat::mp3);
+            // A song changed since is no longer converted and gets its own ending behind the name.
+            QCOMPARE(text(list.rebased(drive({u"a.flac=changed"_s, u"z"_s}))), typed + u".flac z"_s);
+        }
     }
 
     // What an interrupted write left waiting before the list was made is one of its entries, wherever it lies: it is not
@@ -3153,6 +3459,20 @@ private slots:
         QCOMPARE(text(kept), u"b.mp3 a.mp3"_s);
     }
 
+    // Its own name is one of those that it cannot have where it is wanted, once the one it was given is taken there.
+    void an_entry_that_loses_its_given_name_makes_no_trash() {
+        for (const QString& name : {u".Trash-1"_s, u"TIDYSTK3"_s}) {
+            Arrangement list(drive({u"x/"_s, u"x/%1/"_s.arg(name), u"x/%1/f"_s.arg(name)}));
+            const int moved = find(list, name);
+            list.apply(list.rename(moved, u"T"_s));
+            list.apply(list.move({moved}, top_entry, -1).change);
+            QCOMPARE(text(list), u"x() T(f)"_s);
+            const Arrangement kept = list.rebased(drive({u"x/"_s, u"x/%1/"_s.arg(name), u"x/%1/f"_s.arg(name), u"T"_s}));
+            QCOMPARE(text(kept), u"x(%1(f)) T"_s.arg(name));
+            QVERIFY(check_plan(kept));
+        }
+    }
+
     void a_song_that_is_no_longer_converted_shares_no_name_in_a_new_folder() {
         const DriveContents before = drive({u"a.flac"_s});
         Arrangement list(before);
@@ -3372,6 +3692,41 @@ private slots:
         // Not copied yet: still to come, still to be converted.
         const Arrangement again = list.rebased(drive({u"a.mp3"_s}));
         QCOMPARE(again.conversion(find(again, u"new.mp3"_s)), AudioFormat::mp3);
+    }
+
+    // Those that exFAT may not give have to be free beside whatever takes a cluster, and only then.
+    void only_what_takes_a_cluster_needs_the_ones_not_found() {
+        constexpr std::uintmax_t taken = 10;
+        constexpr std::uintmax_t not_found = 63;
+        QCOMPARE(PlanRoom{.not_found = not_found}.lack(0), Lack::none);
+        for (const auto& [room, lack] : {std::pair(PlanRoom{.beside_the_files = taken, .not_found = not_found}, Lack::for_the_order),
+                                         std::pair(PlanRoom{.for_the_rescued = taken, .not_found = not_found}, Lack::for_the_rescued)}) {
+            QCOMPARE(room.lack(taken + not_found - 1), lack);
+            QCOMPARE(room.lack(taken + not_found), Lack::none);
+        }
+    }
+
+    // A write takes the drive for what a reading lists, so files in a folder that cannot be listed must not go unseen.
+    void a_folder_nobody_may_list_ends_the_reading() {
+        if (geteuid() == 0) {
+            QSKIP("a superuser lists every folder");
+        }
+        const QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const std::filesystem::path top = root.path().toStdString();
+        const std::filesystem::path locked = top / "lost+found";
+        std::filesystem::create_directory(locked);
+        // Both are made removable again whatever a check below does.
+        const auto restore = qScopeGuard([&top, &locked] {
+            std::filesystem::permissions(top, std::filesystem::perms::owner_all);
+            std::filesystem::permissions(locked, std::filesystem::perms::owner_all);
+        });
+        std::filesystem::permissions(locked, std::filesystem::perms::none);
+        QVERIFY_THROWS_EXCEPTION(std::exception, std::ignore = read_contents(top));
+        // A reading that only tells what is there skips the folder and says so, but never the top one.
+        QCOMPARE(read_contents(top, {}, true).unreadable_folders, 1);
+        std::filesystem::permissions(top, std::filesystem::perms::none);
+        QVERIFY_THROWS_EXCEPTION(std::exception, std::ignore = read_contents(top, {}, true));
     }
 };
 

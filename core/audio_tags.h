@@ -30,6 +30,8 @@ struct AudioTags {
     int channels = 0;
     // In an Ogg file, whatever its format: the tags there belong to the sound's stream.
     bool in_ogg = false;
+    // In an MP4 file, as an .m4a is; an AAC stream can also be a file by itself.
+    bool in_mp4 = false;
 
     bool operator==(const AudioTags&) const = default;
 };
@@ -39,6 +41,9 @@ struct AudioTags {
 
 // By the name's ending.
 [[nodiscard]] bool is_audio_name(const QString& name);
+// The format the name's ending stands for, where it tells one; unknown for .m4a and .m4b, which hold AAC or ALAC, for .oga,
+// which holds any format of an Ogg file, and for a name that is no audio file's.
+[[nodiscard]] AudioFormat format_of_ending(const QString& name);
 
 // Reads the format, the tags and the length of MP3, FLAC, Ogg Vorbis and Opus, MP4 (M4A, M4B), WMA, AIFF, WAV, APE,
 // Musepack, WavPack and AAC with an ID3 tag, as far as TagLib does: the format taken by the contents, and by the ending

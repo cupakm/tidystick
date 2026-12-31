@@ -19,6 +19,7 @@
 
 #include "fake_drives.h"
 #include "on_image.h"
+#include "set_order.h"
 #include "sound_monitor.h"
 #include "translations.h"
 
@@ -97,6 +98,10 @@ private slots:
             return true;
         });
         FakeDrives drives;
+        // A conversion setting kept, which the window reads as it opens.
+        ConversionSettings conversion = read_conversion_settings();
+        conversion.of(AudioFormat::mp3).kilobits = mp3_kilobits;
+        save_conversion_settings(conversion);
         MainWindow window(drives);
         window.show();
         drives.plug_in(m_stick, u"MUSIC"_s);
@@ -116,10 +121,7 @@ private slots:
             selectors, [&other](const QComboBox* one) { return one->count() == two_drives && one->findData(other) >= 0; });
         QVERIFY(shows_the_other);
 
-        // A conversion setting kept, and the stick's song marked to be converted to MP3 with it.
-        ConversionSettings conversion = read_conversion_settings();
-        conversion.of(AudioFormat::mp3).kilobits = mp3_kilobits;
-        save_conversion_settings(conversion);
+        // The stick's song marked to be converted to MP3, with the setting kept above.
         window.findChild<DriveView*>()->choose({entry_of(window, u"song.flac"_s)});
         const auto actions = window.findChildren<QAction*>();
         const auto to_mp3 = std::ranges::find(actions, u"To &MP3"_s, &QAction::text);
@@ -154,8 +156,11 @@ private slots:
         QTest::mouseClick(button(window, u"Write"_s), Qt::LeftButton);
         QTRY_VERIFY_WITH_TIMEOUT(shows_part(window, u"is written, in the order of your list"_s), wait_milliseconds);
         // Nothing of the write's own is left on the stick: no copy, no work folder.
-        QVERIFY(!fs::exists(stick / "TIDYSTK.TMP"));
-        for (const char* folder : {"TIDYSTK1", "TIDYSTK2", "TIDYSTK3", "TIDYSTK4", "TIDYSTK5"}) {
+        QVERIFY(!fs::exists(stick / unfinished_copy));
+        for (const char* folder : {first_work_folder, second_work_folder, copy_folder}) {
+            QVERIFY(!fs::exists(stick / folder));
+        }
+        for (const char* folder : rescue_folders) {
             QVERIFY(!fs::exists(stick / folder));
         }
         for (const QUrl& url : added) {
@@ -203,7 +208,7 @@ private slots:
         about.close();
         // The manual: the browser is handed the website's manual page in the window's language, nothing else.
         manual::open_contents(&window);
-        QCOMPARE(m_opened, QList<QUrl>{manual::url_for(QLocale(installed_ui_language()))});
+        QCOMPARE(m_opened, QList<QUrl>{manual::url_for(installed_ui_language())});
         QVERIFY(m_opened.first().toString().startsWith(QString::fromLatin1(manual::website_url) + u'/'));
 
         QVERIFY(window.close());

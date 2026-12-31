@@ -98,9 +98,10 @@ public:
         // Without the ending, which is what a name is usually changed for. The view selects it all once the editor is
         // open, so this comes after.
         const bool folder = m_model.arrangement().entry(DriveModel::entry_of(index)).folder;
-        const qsizetype dot = line->text().lastIndexOf(u'.');
-        if (!folder && dot > 0) {
-            QTimer::singleShot(0, line, [line, dot] { line->setSelection(0, static_cast<int>(dot)); });
+        const QString ending = ending_of(line->text());
+        if (!folder && !ending.isEmpty()) {
+            const auto stem = static_cast<int>(line->text().size() - ending.size());
+            QTimer::singleShot(0, line, [line, stem] { line->setSelection(0, stem); });
         }
     }
 
@@ -221,12 +222,7 @@ std::vector<int> DriveView::chosen_entries() const {
 }
 
 QString DriveView::path(int entry) const {
-    const Arrangement& arrangement = m_model.arrangement();
-    QString path;
-    for (int at = entry; at != top_entry; at = arrangement.entry(at).parent) {
-        path.prepend(QStringLiteral("/") + arrangement.name(at));
-    }
-    return path;
+    return u'/' + place_in(m_model.arrangement().plan(), entry, true).path.join(u'/');
 }
 
 QStringList DriveView::open_folders() const {

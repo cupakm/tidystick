@@ -11,11 +11,14 @@
 #include "file_size_limit.h"
 #include "files_to_copy.h"
 #include "lstat_answer.h"
+#include "leftover_copy.h"
+#include "main_window.h"
 #include "on_image.h"
 #include "set_order.h"
 #include "sort_folder.h"
 
 #include <QProcess>
+#include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -72,6 +75,8 @@ constexpr std::time_t start_of_1980 = 315532800;
 constexpr std::uintmax_t smaller = 5;
 constexpr std::uintmax_t grown = 7;
 constexpr std::uintmax_t one_byte = 1;
+// FAT's and exFAT's, in characters.
+constexpr std::size_t longest_name = 255;
 // The deletion after which a stop is asked for, and how many last rounds of the random run delete:
 // round >= rounds - rounds_with_deletions is the last two.
 constexpr int stop_at_deletion = 2;
@@ -537,6 +542,35 @@ private slots:
         QVERIFY(!fs::exists(conversion_cache()));
     }
 
+    // Marked before the list had read what they hold: a song that is in the format already is written as it is. FLAC in an Ogg
+    // file is not the FLAC file that its new name says, nor a bare AAC stream an .m4a.
+    void a_song_in_the_format_already_is_not_converted() {
+        if (!ffmpeg_or_skip()) {
+            return;
+        }
+        make({"x"});
+        fs::copy_file(audio("song.m4a"), m_root / "a.m4a");
+        fs::copy_file(audio("song.oga"), m_root / "b.oga");
+        fs::copy_file(audio("song.aac"), m_root / "c.mp3");
+        Arrangement list = read();
+        list.apply(list.add(Incoming{{real_source("song.m4a")}, {}}, top_entry, -1, DuplicatePolicy::leave_out));
+        list.apply(list.convert({find(list, u"a.m4a"_s), find(list, u"c.mp3"_s), find(list, u"song.m4a"_s)}, AudioFormat::aac).change);
+        list.apply(list.convert({find(list, u"b.oga"_s)}, AudioFormat::flac).change);
+        const auto counts = write_drive(m_root, list.seen(), list.write_plan(), no_report, {});
+        QVERIFY2(counts, counts ? "" : qPrintable(message(counts.error())));
+        QCOMPARE(on_image::listed(m_root), u"x a.m4a b.flac c.m4a song.m4a"_s);
+        for (const char* const name : {"a.m4a", "song.m4a"}) {
+            QVERIFY(on_image::read_file(m_root / name) == on_image::read_file(audio("song.m4a")));
+        }
+        QVERIFY(!read_audio_tags(m_root / "b.flac")->in_ogg);
+        QCOMPARE(counts->converted_already, (std::map<AudioFormat, int>{{AudioFormat::aac, 2}}));
+        constexpr std::streamoff type_at = 4;
+        QCOMPARE(on_image::read_file(m_root / "c.m4a").substr(type_at, 4), std::string("ftyp"));
+        QCOMPARE(counts->songs_converted, 2);
+        QCOMPARE(counts->entries_deleted, 2);
+        QVERIFY(counts->not_converted.empty());
+    }
+
     void converts_a_new_song_on_its_way_and_leaves_the_computer_s_file() {
         if (!ffmpeg_or_skip()) {
             return;
@@ -734,6 +768,10 @@ private slots:
         list.apply(list.convert({find(list, QString::fromStdString(song.filename().string()))}, AudioFormat::wav).change);
         const std::uintmax_t stated = estimated_size({AudioFormat::wav, {}}, read_audio_tags(song).value(), 0);
         QVERIFY2(stated > free, qPrintable(QString::number(stated)));
+        list.set_tags(list.children(top_entry).front(), read_audio_tags(song));
+        // A song's size bounds what the window takes for its length as well.
+        const QString said = text_of_the_space(list);
+        QVERIFY2(!damaged || said.contains(u"free after writing"_s), qPrintable(said));
         free_on_this_computer() = free;
         const auto counts = write_drive(m_root, list.seen(), list.write_plan(), no_report, {});
         free_on_this_computer().reset();
@@ -797,21 +835,32 @@ private slots:
         refuse(gone.path, WritePhase::converting);
     }
 
-    // The name the conversion freed was taken by a new file: the song left out keeps a free one beside it.
+    // The name the conversion freed was taken by a new file: the song left out keeps a free one beside it. A typed name is
+    // kept whole.
     void a_song_left_out_whose_name_was_taken_gets_a_free_one() {
         if (!ffmpeg_or_skip()) {
             return;
         }
-        make({"z"});
-        std::ofstream(m_root / "a.flac") << "no song";
+        // Without a song in them.
+        make({"z", "a.flac", "b.flac", "c.flac", "d.flac"});
         Arrangement list = read();
-        list.apply(list.convert({find(list, u"a.flac"_s)}, AudioFormat::mp3).change);
+        const auto convert = [&list](const QString& name) {
+            const int song = find(list, name);
+            list.apply(list.convert({song}, AudioFormat::mp3).change);
+            return song;
+        };
+        convert(u"a.flac"_s);
+        // Names typed after that: of the conversion they hold its ending alone, and none is put behind the song's own.
+        list.apply(list.rename(convert(u"b.flac"_s), u"Live. A long title without an ending"_s));
+        list.apply(list.rename(convert(u"c.flac"_s), u"Song Vol. 2"_s));
+        list.apply(list.rename(convert(u"d.flac"_s), u"Own.flac"_s));
         list.apply(list.add(Incoming{{source("a.flac", small)}, {}}, top_entry, -1, DuplicatePolicy::leave_out));
-        QCOMPARE(listed(list, top_entry), u"z a.mp3 a.flac"_s);
+        QCOMPARE(listed(list, top_entry), u"z a.mp3 Live. A long title without an ending Song Vol. 2 Own.flac a.flac"_s);
         const auto counts = write_drive(m_root, list.seen(), list.write_plan(), no_report, {});
         QVERIFY2(counts, counts ? "" : qPrintable(message(counts.error())));
-        QCOMPARE(counts->not_converted, std::vector<std::string>{"a (2).flac"});
-        QCOMPARE(on_image::listed(m_root), u"z a (2).flac a.flac"_s);
+        QCOMPARE(counts->not_converted, (std::vector<std::string>{"a (2).flac", "Live. A long title without an ending.flac",
+                                                                  "Song Vol. 2.flac", "Own.flac"}));
+        QCOMPARE(on_image::listed(m_root), u"z a (2).flac Live. A long title without an ending.flac Song Vol. 2.flac Own.flac a.flac"_s);
         QCOMPARE(fs::file_size(m_root / "a.flac"), small);
     }
 
@@ -820,7 +869,6 @@ private slots:
         if (!ffmpeg_or_skip()) {
             return;
         }
-        constexpr std::size_t longest_name = 255;
         const std::string ending = ".flac";
         const std::string number = " (2)";
         const std::string taken = std::string(longest_name - ending.size(), 'a') + ending;
@@ -993,7 +1041,7 @@ private slots:
         QCOMPARE(failed(result).kind, ErrorKind::cancelled);
         QCOMPARE(fs::file_size(m_root / "song"), old_size);
         QVERIFY(fs::exists(m_root / "a"));
-        QVERIFY(!fs::exists(m_root / "TIDYSTK.TMP"));
+        QVERIFY(!fs::exists(m_root / unfinished_copy));
         // What had no replacement was deleted first, as marked.
         QVERIFY(!fs::exists(m_root / "other"));
         // The same wishes go on from there.
@@ -1252,22 +1300,7 @@ private slots:
         make({"a", "gone", "d/", "d/x", "d/y", "e/", "e/z", "e/kept"});
         Arrangement list = read();
         list.apply(list.delete_entries({find(list, u"gone"_s), find(list, u"d"_s), find(list, u"z"_s)}));
-        const std::vector<Call> calls = recorded_write(list);
-        int waiting = 0;
-        std::set<fs::path> folders;
-        for (const Call& call : calls) {
-            if (call.change == Change::unlink || call.change == Change::rmdir) {
-                ++waiting;
-                folders.erase(call.path);
-                folders.insert(call.path.parent_path());
-            } else if (call.change == Change::fsync && folders.erase(call.path) > 0) {
-                QCOMPARE(call.held, waiting);
-                waiting = folders.empty() ? 0 : waiting;
-            } else if (call.change != Change::report) {
-                QVERIFY2(folders.empty(), "the drive changes before the removals are on it");
-            }
-        }
-        QVERIFY(folders.empty());
+        check_off_the_drive_before_free(recorded_write(list));
         QCOMPARE(on_image::listed(m_root), u"a e(kept)"_s);
     }
 
@@ -1294,6 +1327,59 @@ private slots:
         QVERIFY(last.size() > 1);
         QCOMPARE(last[1].change, Change::fsync);
         QVERIFY(last[1].held > 0);
+    }
+
+    // Nor is one amid the removal of a copy that waited for the name of a file still there.
+    void takes_a_waiting_copy_off_the_drive_when_it_is_stopped() {
+        make({"a", "song"});
+        const std::uintmax_t old_size = fs::file_size(m_root / "song");
+        Arrangement list = read();
+        list.apply(list.delete_entries({find(list, u"song"_s)}));
+        list.apply(list.add(Incoming{{source("song", megabyte), source("zz", 4 * megabyte)}, {}}, top_entry, 1,
+                            DuplicatePolicy::leave_out));
+        const fs::path work = m_root / first_work_folder;
+        check_waiting_copy_went(recorded_until_stopped_at_zz(list), {work / "song"}, work);
+        QCOMPARE(on_image::listed(m_root), u"a song"_s);
+        QCOMPARE(fs::file_size(m_root / "song"), old_size);
+    }
+
+    void takes_a_waiting_folder_off_the_drive_when_it_is_stopped() {
+        make({"a", "Album/", "Album/old"});
+        const Arrangement list = with_album_replaced(read());
+        const fs::path work = m_root / first_work_folder;
+        const fs::path album = work / "Album";
+        check_waiting_copy_went(recorded_until_stopped_at_zz(list), {album / "one", album / "in/two", album / "in", album}, work);
+        QCOMPARE(on_image::listed(m_root), u"a Album(old)"_s);
+    }
+
+    // A copy that cannot be removed keeps nothing of the drive in a work folder: Y waits for the name of X, which a file left.
+    void a_waiting_copy_that_stays_keeps_nothing_of_the_drive_waiting() {
+        make({"a", "Album/", "Album/old", "q/", "q/X/", "q/X/song", "q/Y/", "q/Y/other"});
+        std::map<std::string, std::string> expected = files_on(m_root);
+        auto song = expected.extract("q/X/song");
+        song.key() = "song";
+        expected.insert(std::move(song));
+        Arrangement list = read();
+        list.apply(list.move({find(list, u"song"_s)}, top_entry, 0).change);
+        list.apply(list.delete_entries({find(list, u"X"_s)}));
+        list.apply(list.rename(find(list, u"Y"_s), u"X"_s));
+        list = with_album_replaced(std::move(list));
+        const fs::path stuck = m_root / first_work_folder / "Album";
+        bool waited = false;
+        bool refused = false;
+        error_of_rmdir() = [&](const fs::path& path) {
+            if (path != stuck) {
+                return 0;
+            }
+            refused = true;
+            waited = fs::exists(m_root / "q" / first_work_folder / "X" / "other");
+            return EIO;
+        };
+        static_cast<void>(recorded_until_stopped_at_zz(list));
+        error_of_rmdir() = {};
+        QVERIFY(refused && waited);
+        QCOMPARE(files_on(m_root), expected);
+        QVERIFY(!has_work_folder(m_root / "q"));
     }
 
     // The list of the clusters says that a new folder's is taken before the folder has its name.
@@ -1711,7 +1797,7 @@ private slots:
         QCOMPARE(fs::file_size(m_root / "song"), old_song_size);
         QVERIFY(fs::exists(m_root / "a"));
         // The copy that was whole is made again by the next run, not listed under a free name.
-        QVERIFY(!fs::exists(m_root / "TIDYSTK1"));
+        QVERIFY(!fs::exists(m_root / first_work_folder));
         QCOMPARE(on_image::listed(read_contents(m_root)), u"a song"_s);
     }
 
@@ -1775,6 +1861,191 @@ private slots:
              ErrorKind::no_space_for_files);
         QCOMPARE(on_image::listed(m_root), before);
         QCOMPARE(fs::file_size(m_root / "big"), old_size);
+    }
+
+    void the_window_says_too_large_where_the_write_refuses_data() {
+        QTest::addColumn<QString>("plan");
+        for (const char* plan : {"small files", "small files deleted", "a file replaced", "a new folder", "a copy left behind",
+                                 "a folder left out of order", "an order alone", "an unfinished copy", "an unfinished copy like a file",
+                                 "an unfinished copy like a file in a folder", "a rescued file", "a rescued file and new ones",
+                                 "a rescued file and its old one"}) {
+            QTest::newRow(plan) << QString::fromLatin1(plan);
+        }
+    }
+
+    // The window and the write count alike: from no free cluster on, one more at a time, until the write goes through.
+    void the_window_says_too_large_where_the_write_refuses() {
+        QFETCH(const QString, plan);
+        const Crowded crowded = make_crowded(plan);
+        constexpr std::uintmax_t most_clusters = 200;
+        // Older than TIDYSTK.TMP, so that little is read of what only fills the drive.
+        constexpr std::int64_t an_hour = std::int64_t{60} * 60;
+        made_earlier() = [](const fs::path& path) { return path.filename() == "full" || path.filename() == "rest" ? an_hour : 0; };
+        const auto restore = qScopeGuard([] { made_earlier() = {}; });
+        leave_free("full", most_clusters);
+        bool refused = false;
+        bool written = false;
+        for (std::uintmax_t left = 0; left < most_clusters && !written; ++left) {
+            leave_free("rest", left);
+            Arrangement list = read();
+            if (!crowded.deleted.isEmpty()) {
+                std::vector<int> going;
+                std::ranges::transform(crowded.deleted, std::back_inserter(going), [&list](const QString& name) { return find(list, name); });
+                list.apply(list.delete_entries(going));
+            }
+            if (crowded.reorders) {
+                const int album = find(list, u"d"_s);
+                list.apply(list.move({list.children(album).back()}, album, 0).change);
+            } else {
+                list.apply(list.add(crowded.incoming, top_entry, 0, DuplicatePolicy::leave_out));
+            }
+            const QString said = text_of_the_space(list);
+            bool began = false;
+            const auto result = write_drive(m_root, list.seen(), list.write_plan(), [&began](const WriteProgress& progress) {
+                began = began || progress.phase != WritePhase::checking;
+            }, {});
+            written = result.has_value();
+            const bool brings_files = !crowded.incoming.entries.empty();
+            QVERIFY2(written || ((brings_files || plan.contains(u"rescued"_s)) && result.error().kind == ErrorKind::no_space_for_files) ||
+                         (!brings_files && result.error().kind == ErrorKind::no_space_to_order),
+                     written ? "" : qPrintable(message(result.error())));
+            // Refused before the drive changes, never for want of room halfway.
+            QCOMPARE(began, written);
+            // By how much the new files are too large, where it is they that do not fit.
+            const bool told = (brings_files && said.contains(u"too large"_s)) || said == u"Too little free space to write"_s;
+            QVERIFY2(told != written,
+                     qPrintable(u"%1 clusters free, the write %2, the window: %3"_s.arg(left).arg(
+                         written ? u"goes through"_s : u"refuses"_s, said)));
+            refused = refused || !written;
+        }
+        QVERIFY(written);
+        // There the file stays on its clusters for want of room, and nothing else takes any.
+        QCOMPARE(refused, plan != u"an unfinished copy like a file in a folder"_s);
+    }
+
+    void a_write_on_a_nearly_full_exfat_drive_goes_through_or_changes_nothing_data() {
+        QTest::addColumn<QString>("before");
+        QTest::newRow("the write deletes the song written last") << u"song"_s;
+        QTest::newRow("another program deleted it") << u"no song"_s;
+        QTest::newRow("folders are ordered") << u"folders"_s;
+    }
+
+    // Linux does not find every free cluster when few are left (clusters_not_found). The free ones lie side by side, written
+    // last, on a drive that is full before and behind them; the write asks for less, or gets more, one at a time.
+    void a_write_on_a_nearly_full_exfat_drive_goes_through_or_changes_nothing() {
+        QFETCH(const QString, before);
+        const bool orders = before == u"folders"_s;
+        // Side by side, and so within what the system looks at together or not.
+        constexpr std::uintmax_t few_clusters = 30;
+        constexpr std::uintmax_t more_clusters = 80;
+        constexpr int folders = 15;
+        const std::uintmax_t cluster = space().f_frsize;
+        // How many clusters stand before the free ones: it looks at 64 together, and one of these places lies within them.
+        for (const auto& [clusters_before, most_clusters] :
+             std::views::cartesian_product(std::vector<std::uintmax_t>{64, 80, 96, 112},
+                                           orders ? std::vector{more_clusters} : std::vector{few_clusters, more_clusters})) {
+            on_image::clear(m_root);
+            for (int number = 0; orders && number < folders; ++number) {
+                const fs::path folder = m_root / std::format("d{}", number);
+                fs::create_directory(folder);
+                on_image::make_file(folder / "b", 0);
+                on_image::make_file(folder / "a", 0);
+            }
+            on_image::make_file(m_root / "before", clusters_before * cluster);
+            on_image::make_file(m_root / "place", most_clusters * cluster);
+            leave_free("behind", 0);
+            fs::remove(m_root / "place");
+            on_image::make_file(m_root / "song", most_clusters * cluster);
+            if (before == u"no song"_s) {
+                fs::remove(m_root / "song");
+            }
+            bool written = false;
+            for (std::uintmax_t left = 0; left < most_clusters && !written; ++left) {
+                if (orders) {
+                    fs::remove(m_root / "song");
+                    on_image::make_file(m_root / "song", (most_clusters - left) * cluster);
+                }
+                Arrangement list = read();
+                if (orders) {
+                    list.apply(list.sort(top_entry, SortKey::name));
+                } else {
+                    if (const int song = find(list, u"song"_s); song != no_entry) {
+                        list.apply(list.delete_entries({song}));
+                    }
+                    list.apply(list.add(Incoming{{source("new", (most_clusters - left) * cluster)}, {}}, top_entry, 0,
+                                        DuplicatePolicy::leave_out));
+                }
+                const auto free_before = space().f_bavail;
+                std::vector<Call> calls;
+                recorded_calls() = &calls;
+                const auto result = write_drive(m_root, list.seen(), list.write_plan(), no_report, {});
+                recorded_calls() = nullptr;
+                written = result.has_value();
+                if (written) {
+                    QCOMPARE(on_image::listed(m_root), listed(list, top_entry));
+                    continue;
+                }
+                QCOMPARE(result.error().kind, orders ? ErrorKind::no_space_to_order : ErrorKind::no_space_for_files);
+                const auto changes = std::ranges::count_if(calls, [](const Call& call) {
+                    return call.change != Change::fsync && call.change != Change::syncfs && call.change != Change::report;
+                });
+                QVERIFY2(changes == 0, std::format("{} clusters before, {} left: {} changes", clusters_before, left, changes).c_str());
+                QCOMPARE(read_contents(m_root), list.seen());
+                QCOMPARE(space().f_bavail, free_before);
+            }
+            QCOMPARE(written, most_clusters == more_clusters);
+        }
+    }
+
+    void the_window_says_too_many_files_where_the_write_refuses_data() {
+        QTest::addColumn<QString>("plan");
+        for (const char* plan : {"an order", "a file into a folder", "a file into the top folder", "an order beside an unfinished copy"}) {
+            QTest::newRow(plan) << QString::fromLatin1(plan);
+        }
+    }
+
+    // Only on a FAT16 drive, whose top folder holds a fixed number of names: from too many on, one file fewer at a time.
+    void the_window_says_too_many_files_where_the_write_refuses() {
+        if (!is_fat16()) {
+            skip_or_fail_off_fat16();
+            return;
+        }
+        QFETCH(const QString, plan);
+        struct stat root_status{};
+        QCOMPARE(stat(m_root.c_str(), &root_status), 0);
+        constexpr std::uintmax_t fewest_slots_of_a_file = 2;
+        auto files = static_cast<int>(static_cast<std::uintmax_t>(root_status.st_size) / slot_bytes / fewest_slots_of_a_file);
+        // As the write counts them these alone leave no slot for the rest; on the drive each takes one, so all of them fit.
+        --files;
+        make({"d/"});
+        const auto numbered = [](int number) { return std::format("F{}", number); };
+        for (int number = 0; number < files; ++number) {
+            on_image::make_file(m_root / numbered(number), 0);
+        }
+        if (plan.contains(u"unfinished copy"_s)) {
+            std::ofstream(m_root / unfinished_copy, std::ios::binary) << cluster_of_a_folder("PHOTO01.DAT");
+        }
+        bool refused = false;
+        bool written = false;
+        while (!written && files > 1) {
+            Arrangement list = read();
+            if (plan.contains(u"order"_s)) {
+                list.apply(first_to_the_end(list));
+            } else {
+                list.apply(list.add(Incoming{{source("new", small)}, {}},
+                                    plan == u"a file into a folder"_s ? find(list, u"d"_s) : top_entry, 0, DuplicatePolicy::leave_out));
+            }
+            const QString said = text_of_the_space(list);
+            const auto result = write_drive(m_root, list.seen(), list.write_plan(), no_report, {});
+            written = result.has_value();
+            QVERIFY2(written || result.error().kind == ErrorKind::too_many_files, written ? "" : qPrintable(message(result.error())));
+            QVERIFY2((said == u"Too many files in the top folder"_s) != written,
+                     qPrintable(u"%1 files, the write %2, the window: %3"_s.arg(files).arg(
+                         written ? u"goes through"_s : u"refuses"_s, said)));
+            refused = refused || !written;
+            fs::remove(m_root / numbered(--files));
+        }
+        QVERIFY(refused && written);
     }
 
     void a_deleted_name_is_free_for_what_moves_there() {
@@ -2255,7 +2526,7 @@ private slots:
                                                                         {"a", made.at("TIDYSTK1/a")},
                                                                         {"b", made.at("TIDYSTK2/b")}}));
         QVERIFY(!read_contents(m_root).unfinished);
-        QVERIFY(!fs::exists(m_root / "TIDYSTK.TMP"));
+        QVERIFY(!fs::exists(m_root / unfinished_copy));
     }
 
     void finishes_an_interrupted_run_in_a_new_order() {
@@ -2312,9 +2583,9 @@ private slots:
         make({"a", "d/", "d/e/", "d/e/x", "d/e/e/", "EFI/", "EFI/x/", "EFI/x/x/"});
         const fs::path damaged = m_root / entry.toStdString();
         answer_to_lstat() = [&](const fs::path& path) { return path == damaged ? answer : 0; };
-        const auto contents = read_drive(m_root);
+        const auto reading = read_drive(m_root);
         answer_to_lstat() = {};
-        QCOMPARE(failed(contents), (Error{kind, named.toStdString()}));
+        QCOMPARE(failed(reading), (Error{kind, named.toStdString()}));
     }
 
     // Setting the order of one folder reads no other, but looks for boot files on the whole drive.
@@ -2337,9 +2608,9 @@ private slots:
             }
             return 0;
         };
-        const auto contents = read_drive(m_root);
+        const auto reading = read_drive(m_root);
         answer_to_lstat() = {};
-        QCOMPARE(failed(contents).kind, ErrorKind::changed);
+        QCOMPARE(failed(reading).kind, ErrorKind::changed);
         QCOMPARE(on_image::listed(m_root), u"a d()"_s);
     }
 
@@ -2866,9 +3137,11 @@ private slots:
     // It stays, hidden, where there is no room for copies, and the rest of the write goes on.
     void a_file_to_copy_anew_needs_its_space() {
         make({"b", "a"});
-        const std::string song = make_twins("song");
+        // Fewer clusters than exFAT may not give, which are free here beside the few.
+        constexpr std::uintmax_t song_clusters = 32;
+        const std::string song = make_twins("song", song_clusters * space().f_frsize);
         constexpr std::uintmax_t too_few = 8;
-        fill("fill", too_few);
+        fill("fill", too_few + clusters_not_found(m_root));
         Arrangement list = read();
         list.apply(list.sort(top_entry, SortKey::name));
         const auto before = inode_of("song");
@@ -2886,6 +3159,20 @@ private slots:
         QVERIFY2(result, result ? "" : qPrintable(message(result.error())));
         QVERIFY(!fs::exists(m_root / unfinished_copy));
         QCOMPARE(on_image::listed(m_root), u"a b song"_s);
+        QCOMPARE(on_image::read_file(m_root / "song"), song);
+    }
+
+    // As the song stays where it is, its folder needs no room for an order: a small deletion goes through on a full drive.
+    void a_file_not_copied_anew_for_want_of_room_refuses_no_deletion() {
+        make({"b", "gone"});
+        const std::string song = make_twins("song");
+        fill("fill", 0);
+        Arrangement list = read();
+        list.apply(list.delete_entries({find(list, u"gone"_s)}));
+        const auto result = write_drive(m_root, list.seen(), list.write_plan(), no_report, {});
+        QVERIFY2(result, result ? "" : qPrintable(message(result.error())));
+        QVERIFY(fs::exists(m_root / unfinished_copy));
+        QCOMPARE(on_image::listed(m_root), u"b song fill"_s);
         QCOMPARE(on_image::read_file(m_root / "song"), song);
     }
 
@@ -2917,7 +3204,7 @@ private slots:
         fs::copy_file(m_root / "song", m_root / "TIDYSTK4/song");
         on_image::make_file(m_root / "TIDYSTK3/TIDYSTK.TMP", small);
         constexpr std::uintmax_t too_few = 8;
-        fill("fill", too_few);
+        fill("fill", too_few + clusters_not_found(m_root));
         Arrangement list = read();
         QCOMPARE(on_image::listed(list.seen()), u"b a song fill"_s);
         list.apply(list.sort(top_entry, SortKey::name));
@@ -3018,10 +3305,10 @@ private slots:
         make_filled({{"song", bytes_of("song", small)}});
         rescue({"song"});
         error_of_pread() = [this](const fs::path& path) { return path == m_root / "song" ? EIO : 0; };
-        const auto contents = read_drive(m_root);
+        const auto reading = read_drive(m_root);
         error_of_pread() = {};
-        QVERIFY2(contents, contents ? "" : qPrintable(message(contents.error())));
-        QCOMPARE(on_image::listed(*contents), u"song song (2)"_s);
+        QVERIFY2(reading, reading ? "" : qPrintable(message(reading.error())));
+        QCOMPARE(on_image::listed(reading->contents), u"song song (2)"_s);
     }
 
     // A recorder without a clock leaves a date that a copy cannot have.
@@ -3187,7 +3474,7 @@ private slots:
             fs::copy_file(m_root / "song", m_root / "TIDYSTK4/song");
             fs::last_write_time(m_root / "TIDYSTK4/song", fs::last_write_time(m_root / "song"));
             fs::remove(m_root / (unfinished_is_gone ? unfinished_copy : "song"));
-            fill("fill", too_few);
+            fill("fill", too_few + clusters_not_found(m_root));
             const Arrangement list = read();
             QCOMPARE(on_image::listed(list.seen()), unfinished_is_gone ? u"a song fill"_s : u"a fill song"_s);
             const auto result = write_drive(m_root, list.seen(), list.plan(), no_report, {});
@@ -3236,18 +3523,18 @@ private slots:
             }
             QCOMPARE(WTERMSIG(status), SIGKILL);
             const QString at = u"killed before change %1: "_s.arg(step);
-            const auto contents = read_drive(m_root);
-            QVERIFY2(contents, qPrintable(at));
-            QVERIFY2(!on_image::listed(*contents).contains(u"TIDYSTK"_s), qPrintable(at + on_image::listed(*contents)));
-            for (std::size_t entry = 1; entry < contents->entries.size(); ++entry) {
-                from_the_rescue_folder += is_rescued(*contents, static_cast<int>(entry)) ? 1 : 0;
+            const auto reading = read_drive(m_root);
+            QVERIFY2(reading, qPrintable(at));
+            QVERIFY2(!on_image::listed(reading->contents).contains(u"TIDYSTK"_s), qPrintable(at + on_image::listed(reading->contents)));
+            for (std::size_t entry = 1; entry < reading->contents.entries.size(); ++entry) {
+                from_the_rescue_folder += is_rescued(reading->contents, static_cast<int>(entry)) ? 1 : 0;
             }
-            const Arrangement kept = list.rebased(*contents);
+            const Arrangement kept = list.rebased(reading->contents);
             const auto result = write_drive(m_root, kept.seen(), kept.write_plan(), no_report, {});
             QVERIFY2(result, qPrintable(at + (result ? QString() : message(result.error()))));
             QVERIFY2(files_on(m_root) == wanted, qPrintable(at + on_image::listed(m_root)));
             const auto after = read_drive(m_root);
-            QVERIFY2(after && !after->unfinished, qPrintable(at));
+            QVERIFY2(after && !after->contents.unfinished, qPrintable(at));
         }
         QVERIFY(from_the_rescue_folder > 0);
         qInfo("%d image runs", step);
@@ -3320,7 +3607,7 @@ private slots:
             on_image::make_file(m_root / "large" / std::format("a name of some length {}", number), 0);
         }
         constexpr std::uintmax_t left_for_small = 8;
-        fill("fill", left_for_small);
+        fill("fill", left_for_small + clusters_not_found(m_root));
         Arrangement list = read();
         const int large = find(list, u"large"_s);
         list.apply(list.move({list.children(large).front()}, find(list, u"small"_s), 0).change);
@@ -3610,10 +3897,10 @@ private slots:
             const QString at = u"killed before change %1: "_s.arg(step);
             const bool doubles = fs::exists(m_root / first_work_folder / "r") && fs::exists(m_root / "r");
             beside_the_old += doubles ? 1 : 0;
-            const auto contents = read_drive(m_root);
-            QVERIFY2(contents, qPrintable(at));
+            const auto reading = read_drive(m_root);
+            QVERIFY2(reading, qPrintable(at));
             QCOMPARE(on_image::listed(m_root).contains(u"r (2)"_s), doubles);
-            const Arrangement kept = list.rebased(*contents);
+            const Arrangement kept = list.rebased(reading->contents);
             const auto result = write_drive(m_root, kept.seen(), kept.write_plan(), no_report, {});
             QVERIFY2(result, qPrintable(at + (result ? QString() : message(result.error()))));
             QVERIFY2(on_image::listed(m_root) == wanted, qPrintable(at + on_image::listed(m_root)));
@@ -3679,7 +3966,7 @@ private slots:
             {});
         QCOMPARE(failed(result).kind, ErrorKind::no_space_for_files);
         QCOMPARE(on_image::listed(m_root), u"a filler"_s);
-        QVERIFY(!fs::exists(m_root / "TIDYSTK.TMP"));
+        QVERIFY(!fs::exists(m_root / unfinished_copy));
         QVERIFY(!fs::exists(m_root / "big"));
     }
 
@@ -3712,7 +3999,7 @@ private slots:
             {});
         QVERIFY(filled);
         QCOMPARE(failed(result).kind, ErrorKind::no_space_for_files);
-        QVERIFY(!fs::exists(m_root / "TIDYSTK.TMP"));
+        QVERIFY(!fs::exists(m_root / unfinished_copy));
     }
 
     // An entry of a work folder whose name is that of the other work folder cannot come back by its name: reported,
@@ -3830,6 +4117,16 @@ private:
         return files;
     }
 
+    // Album goes for a new folder of its name, and the large file zz is copied behind it.
+    Arrangement with_album_replaced(Arrangement list) {
+        list.apply(list.delete_entries({find(list, u"Album"_s)}));
+        list.apply(list.add(Incoming{{folder("Album"), source("one", small, 0), folder("in", 0), source("two", smaller, 2),
+                                      source("zz", 4 * megabyte)},
+                                     {}},
+                            top_entry, 1, DuplicatePolicy::leave_out));
+        return list;
+    }
+
     // Writes the list, giving back what the write did to the drive.
     [[nodiscard]] std::vector<Call> recorded_write(const Arrangement& list) const {
         std::vector<Call> calls;
@@ -3854,6 +4151,60 @@ private:
 
     static bool flushed_between(std::vector<Call>::const_iterator from, std::vector<Call>::const_iterator to) {
         return std::any_of(from, to, [](const Call& call) { return call.change == Change::syncfs; });
+    }
+
+    // Each removal is held until its folder is synced, and nothing else changes on the drive before that.
+    static void check_off_the_drive_before_free(const std::vector<Call>& calls) {
+        int waiting = 0;
+        std::set<fs::path> folders;
+        for (const Call& call : calls) {
+            if (call.change == Change::unlink || call.change == Change::rmdir) {
+                ++waiting;
+                folders.erase(call.path);
+                folders.insert(call.path.parent_path());
+            } else if (call.change == Change::fsync && folders.erase(call.path) > 0) {
+                QCOMPARE(call.held, waiting);
+                waiting = folders.empty() ? 0 : waiting;
+            } else if (call.change != Change::report) {
+                QVERIFY2(folders.empty(), "the drive changes before the removals are on it");
+            }
+        }
+        QVERIFY(folders.empty());
+    }
+
+    // Writes the list and stops while zz is copied; gives back what the write did to the drive.
+    [[nodiscard]] std::vector<Call> recorded_until_stopped_at_zz(const Arrangement& list) const {
+        std::vector<Call> calls;
+        std::stop_source stop;
+        recorded_calls() = &calls;
+        const auto stopped = write_drive(
+            m_root, list.seen(), list.write_plan(),
+            [&stop](const WriteProgress& progress) {
+                record_report(progress);
+                if (progress.phase == WritePhase::copying && progress.name == "zz" && progress.bytes_done > megabyte) {
+                    stop.request_stop();
+                }
+            },
+            stop.get_token());
+        recorded_calls() = nullptr;
+        if (failed(stopped).kind != ErrorKind::cancelled) {
+            QTest::qFail("the write ended otherwise than by the stop", __FILE__, __LINE__);
+        }
+        return calls;
+    }
+
+    // What waited in the top folder's work folder went from there, and that folder was synced with it held.
+    static void check_waiting_copy_went(const std::vector<Call>& calls, const std::vector<fs::path>& waited, const fs::path& work) {
+        const auto synced = std::ranges::find_last_if(calls, [&work](const Call& call) {
+            return call.change == Change::fsync && call.path == work && call.held > 0;
+        });
+        QVERIFY2(!synced.empty(), "the waiting copy's clusters are free before its name is off the drive");
+        for (const fs::path& path : waited) {
+            QVERIFY2(std::any_of(calls.begin(), synced.begin(), [&path](const Call& call) {
+                         return (call.change == Change::unlink || call.change == Change::rmdir) && call.path == path;
+                     }), path.c_str());
+        }
+        check_off_the_drive_before_free(calls);
     }
 
     // Entries that leave a work folder for the folder it is in are on the drive before anything else changes on it.
@@ -4049,13 +4400,131 @@ private:
         return status.st_ino;
     }
 
+    [[nodiscard]] struct statvfs space() const {
+        struct statvfs system{};
+        if (statvfs(m_root.c_str(), &system) != 0) {
+            QTest::qFail("statvfs of the drive failed", __FILE__, __LINE__);
+        }
+        return system;
+    }
+
+    // What is done to a drive with little room: files that come, files that go, and a move in the folder d.
+    struct Crowded {
+        Incoming incoming;
+        QStringList deleted;
+        bool reorders = false;
+    };
+
+    // Makes the files of the plan that are on the drive before.
+    [[nodiscard]] Crowded make_crowded(const QString& plan) {
+        constexpr int many = 12;
+        constexpr std::size_t digits = 2;
+        constexpr std::uintmax_t clusters_of_the_old = 20;
+        constexpr std::uintmax_t clusters_of_the_new = 30;
+        const std::uintmax_t cluster = space().f_frsize;
+        const auto numbered = [digits](const std::string& start) {
+            Names names;
+            for (int number = 0; number < many; ++number) {
+                names.push_back(std::format("{}{:0{}}", start, number, digits));
+            }
+            return names;
+        };
+        if (plan == u"small files"_s) {
+            Incoming incoming;
+            for (const std::string& name : numbered("small")) {
+                incoming.entries.push_back(source(name, one_byte));
+            }
+            return {.incoming = incoming};
+        }
+        if (plan == u"a new folder"_s) {
+            return {.incoming = {{folder("album"), source("song", one_byte, 0), folder("empty")}, {}}};
+        }
+        if (plan == u"an order alone"_s || plan == u"a folder left out of order"_s || plan.endsWith(u"in a folder"_s)) {
+            fs::create_directory(m_root / "d");
+            for (const std::string& name : numbered(std::string(longest_name - digits, 'n'))) {
+                on_image::make_file(m_root / "d" / name, 0);
+            }
+        }
+        if (plan == u"an order alone"_s) {
+            return {.reorders = true};
+        }
+        if (plan == u"an unfinished copy like a file in a folder"_s) {
+            static_cast<void>(make_twins("d/song", clusters_of_the_old * cluster));
+            on_image::make_file(m_root / "gone", one_byte);
+            return {.deleted = {u"gone"_s}};
+        }
+        if (plan == u"a rescued file"_s || plan == u"a rescued file and its old one"_s) {
+            make_rescued(clusters_of_the_new * cluster);
+            if (plan == u"a rescued file"_s) {
+                fs::remove(m_root / "song");
+            }
+            return {};
+        }
+        Crowded crowded{.incoming = {{source("new", clusters_of_the_new * cluster)}, {}}};
+        if (plan == u"a rescued file and new ones"_s) {
+            // More than all that the new one takes.
+            make_rescued(2 * clusters_of_the_new * cluster);
+            fs::remove(m_root / "song");
+        } else if (plan == u"an unfinished copy"_s) {
+            std::ofstream(m_root / unfinished_copy, std::ios::binary) << bytes_of("unfinished", clusters_of_the_old * cluster);
+        } else if (plan == u"an unfinished copy like a file"_s) {
+            static_cast<void>(make_twins("song", clusters_of_the_old * cluster));
+        } else if (plan == u"a folder left out of order"_s) {
+            fs::create_directory(m_root / "d" / first_work_folder);
+        } else if (plan == u"small files deleted"_s) {
+            for (const std::string& name : numbered("small")) {
+                on_image::make_file(m_root / name, one_byte);
+                crowded.deleted.append(QString::fromStdString(name));
+            }
+        } else if (plan == u"a file replaced"_s) {
+            on_image::make_file(m_root / "new", clusters_of_the_old * cluster);
+            crowded.deleted.append(u"new"_s);
+        } else {
+            fs::create_directory(m_root / copy_folder);
+            on_image::make_file(m_root / copy_folder / unfinished_copy, clusters_of_the_old * cluster);
+        }
+        return crowded;
+    }
+
+    void make_rescued(std::uintmax_t size) const {
+        make_filled({{"song", bytes_of("song", size)}});
+        rescue({"song"});
+    }
+
+    // The same without writing, by a file made anew each time: one that is cut shorter at the end of an exFAT drive gives
+    // back clusters that Linux 7.0 counts as free and does not find.
+    void leave_free(const std::string& name, std::uintmax_t clusters_left) const {
+        fs::remove(m_root / name);
+        on_image::make_file(m_root / name, bytes_free_but_for(clusters_left));
+    }
+
+    // What the window says of the space of this drive with the list.
+    [[nodiscard]] QString text_of_the_space(const Arrangement& list) const {
+        const struct statvfs system = space();
+        Drive drive;
+        drive.part_size = static_cast<qint64>(system.f_blocks) * static_cast<qint64>(system.f_frsize);
+        drive.free_space = {.bytes = static_cast<qint64>(system.f_bavail) * static_cast<qint64>(system.f_frsize),
+                            .cluster_bytes = static_cast<qint64>(system.f_frsize)};
+        Leftovers leftovers = leftovers_on(m_root, list.seen());
+        if (leftovers.unfinished_copy) {
+            LeftoverCopy copy(m_root);
+            compare_with_files(leftovers, copy, list.seen(), {});
+        }
+        return MainWindow::space_text(drive, list.room({}, leftovers, system.f_frsize));
+    }
+
     // Takes the free space but for some clusters.
     void fill(const std::string& name, std::uintmax_t clusters_left) const {
-        struct statvfs system{};
-        QCOMPARE(statvfs(m_root.c_str(), &system), 0);
-        QVERIFY2(system.f_bavail >= clusters_left, "the drive holds fewer clusters than to leave");
-        std::ofstream(m_root / name, std::ios::binary)
-            << std::string((system.f_bavail - clusters_left) * system.f_frsize, 'x');
+        std::ofstream(m_root / name, std::ios::binary) << std::string(bytes_free_but_for(clusters_left), 'x');
+    }
+
+    [[nodiscard]] std::uintmax_t bytes_free_but_for(std::uintmax_t clusters_left) const {
+        const struct statvfs system = space();
+        if (system.f_bavail < clusters_left) {
+            QTest::qFail("the drive holds fewer clusters than to leave", __FILE__, __LINE__);
+            return 0;
+        }
+        return (system.f_bavail - clusters_left) * system.f_frsize;
     }
 
     // A FAT16 drive has fewer than 65525 clusters.

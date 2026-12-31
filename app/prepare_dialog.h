@@ -10,7 +10,6 @@
 #include <optional>
 
 class QCheckBox;
-class QGridLayout;
 class QLineEdit;
 class QPushButton;
 
@@ -38,7 +37,6 @@ public:
     void fill_in(const Preparation& preparation);
 
 private:
-    void add_row(QGridLayout* rows, const QString& what, const QString& text);
     QWidget* make_advanced();
     void update_button();
 

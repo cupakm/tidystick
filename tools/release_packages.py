@@ -22,6 +22,10 @@ import sys
 import tempfile
 from pathlib import Path
 
+# Beside this script, also where Python runs it isolated (-I).
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from languages import LANGUAGES
+
 CHECKOUT = Path(__file__).resolve().parent.parent
 IMAGE = "localhost/tidystick-build"
 BUILD_SECONDS = 1800
@@ -37,8 +41,8 @@ APT_INSTALL = ("apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install
                "cmake make g++ pkgconf qt6-base-dev qt6-tools-dev qt6-l10n-tools qt6-multimedia-dev libtag-dev dpkg-dev file lintian "
                "desktop-file-utils appstream python3 dosfstools exfatprogs dbus-daemon ffmpeg && rm -rf /var/lib/apt/lists/*")
 DNF_INSTALL = ("dnf install -y --setopt=install_weak_deps=False cmake make gcc-c++ pkgconf-pkg-config qt6-qtbase-devel qt6-qttools-devel qt6-qtmultimedia-devel taglib-devel "
-               "rpm-build rpmlint desktop-file-utils appstream python3 procps-ng dosfstools exfatprogs dbus-daemon ffmpeg-free langpacks-core-sk "
-               "langpacks-core-de && dnf clean all")
+               "rpm-build rpmlint desktop-file-utils appstream python3 procps-ng dosfstools exfatprogs dbus-daemon ffmpeg-free "
+               + " ".join(f"langpacks-core-{code}" for code in LANGUAGES[1:]) + " && dnf clean all")
 # lupdate of qt6-tools links clang and Qt QML, which Arch leaves out.
 PACMAN_INSTALL = ("pacman -Syu --noconfirm --needed base-devel cmake qt6-base qt6-tools qt6-multimedia taglib namcap desktop-file-utils "
                   "clang qt6-declarative appstream python dosfstools exfatprogs ffmpeg && rm -rf /var/cache/pacman/pkg/* && "

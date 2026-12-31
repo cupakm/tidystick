@@ -1,0 +1,8 @@
+# SPDX-FileCopyrightText: 2026 Marek Cupak
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# The languages of the program's texts, the one list of them: a code per line, English first. CMakeLists.txt, the
+# program and tools/languages.py read it; translations_test names what else a new language needs.
+en
+de
+sk

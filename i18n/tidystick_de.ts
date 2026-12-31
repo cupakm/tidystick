@@ -644,6 +644,26 @@
         <source>No name</source>
         <translation>Ohne Namen</translation>
     </message>
+    <message>
+        <source>Name now:</source>
+        <translation>Jetziger Name:</translation>
+    </message>
+    <message>
+        <source>None</source>
+        <translation>Kein Name</translation>
+    </message>
+    <message>
+        <source>&amp;New name:</source>
+        <translation>&amp;Neuer Name:</translation>
+    </message>
+    <message>
+        <source>at most %1 letters and digits</source>
+        <translation>höchstens %1 Buchstaben und Ziffern</translation>
+    </message>
+    <message>
+        <source>at most %1 characters</source>
+        <translation>höchstens %1 Zeichen</translation>
+    </message>
 </context>
 <context>
     <name>QGnomeTheme</name>
@@ -1336,6 +1356,14 @@ Tidystick ist freie Software: Sie darf nach den Bedingungen der GNU General Publ
         <translation>Umwandeln: braucht das Programm ffmpeg aus dem Paket ffmpeg (unter Fedora ffmpeg-free)</translation>
     </message>
     <message>
+        <source>Too little free space to write</source>
+        <translation>Zu wenig freier Platz zum Schreiben</translation>
+    </message>
+    <message>
+        <source>Too many files in the top folder</source>
+        <translation>Zu viele Dateien im obersten Ordner</translation>
+    </message>
+    <message>
         <source>The marked changes were not written.</source>
         <translation>Die markierten Änderungen wurden nicht geschrieben.</translation>
     </message>
@@ -1852,14 +1880,6 @@ Tidystick ist freie Software: Sie darf nach den Bedingungen der GNU General Publ
         <translation>%1, %2</translation>
     </message>
     <message>
-        <source>Name now:</source>
-        <translation>Jetziger Name:</translation>
-    </message>
-    <message>
-        <source>None</source>
-        <translation>Kein Name</translation>
-    </message>
-    <message>
         <source>On it:</source>
         <translation>Darauf:</translation>
     </message>
@@ -1901,14 +1921,6 @@ Tidystick ist freie Software: Sie darf nach den Bedingungen der GNU General Publ
     <message>
         <source>Only its first %1 can be used afterwards.</source>
         <translation>Danach lassen sich nur die ersten %1 verwenden.</translation>
-    </message>
-    <message>
-        <source>&amp;New name:</source>
-        <translation>&amp;Neuer Name:</translation>
-    </message>
-    <message>
-        <source>at most %1 letters and digits</source>
-        <translation>höchstens %1 Buchstaben und Ziffern</translation>
     </message>
     <message>
         <source>To be sure this is the right one, type %1:</source>
@@ -1963,26 +1975,6 @@ Tidystick ist freie Software: Sie darf nach den Bedingungen der GNU General Publ
     <message>
         <source>Give the stick or card a new name. Its files stay as they are.</source>
         <translation>Dem Datenträger einen neuen Namen geben. Die Dateien darauf bleiben unverändert.</translation>
-    </message>
-    <message>
-        <source>Name now:</source>
-        <translation>Jetziger Name:</translation>
-    </message>
-    <message>
-        <source>None</source>
-        <translation>Kein Name</translation>
-    </message>
-    <message>
-        <source>&amp;New name:</source>
-        <translation>&amp;Neuer Name:</translation>
-    </message>
-    <message>
-        <source>at most %1 letters and digits</source>
-        <translation>höchstens %1 Buchstaben und Ziffern</translation>
-    </message>
-    <message>
-        <source>at most %1 characters</source>
-        <translation>höchstens %1 Zeichen</translation>
     </message>
     <message>
         <source>It is closed for a moment while it is renamed, and opened again.</source>

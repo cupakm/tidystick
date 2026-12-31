@@ -6,16 +6,22 @@
 #include "drive_contents.h"
 #include "error.h"
 
+#include <QString>
+
 #include <cstdint>
 #include <expected>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <optional>
 #include <stop_token>
 #include <string>
 #include <vector>
 
 namespace tidystick {
+
+// FAT's file size has 32 bits.
+inline constexpr std::uintmax_t largest_fat_file = 0xffffffffU;
 
 // An entry as the user wants it.
 struct PlannedEntry {
@@ -63,10 +69,17 @@ struct WriteCounts {
     int songs_converted = 0;
     // The songs ffmpeg could not convert, each left out, and the rest was written. A trouble of the computer is none of
     // them: it refuses the write. A new one is known by its source's name; one of the drive by the name it has now: it
-    // stands where the converted one was to, under that one's name with its own ending, or with a number behind it where a
-    // new file took that name.
+    // stands where the converted one was to, under the first of names_left_out() that is free.
     std::vector<std::string> not_converted;
+    // The songs that were to be converted to a format they are in already, by that format: each is written as it is, under
+    // the name the plan gives it.
+    std::map<AudioFormat, int> converted_already;
 };
+
+// The names a song of the drive can have after a write that could not convert it, in the order in which the write tries
+// them: the name its copy was to have, with the song's own ending in place of the format's, then that with a number behind
+// it. Nothing else is taken off, as the user may have typed the name: "Song Vol. 2" becomes "Song Vol. 2.flac".
+[[nodiscard]] std::vector<QString> names_left_out(const std::string& copy, AudioFormat target, const std::string& original);
 
 // Makes the drive what the plan says: converts the songs to convert into a folder of the computer (one ffmpeg cannot
 // convert is left out, and the rest goes on), finishes what an interrupted run left, deletes what was marked and has no

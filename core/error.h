@@ -5,6 +5,7 @@
 #include <QString>
 
 #include <stdexcept>
+#include <stop_token>
 #include <string>
 #include <utility>
 
@@ -63,6 +64,9 @@ public:
 private:
     Error m_error;
 };
+
+// Refuses as `cancelled` once the user has asked for a stop.
+void stop_if_asked(const std::stop_token& stop);
 
 // The Error of the exception being handled; the technical text of an unforeseen one goes to the log.
 [[nodiscard]] Error error_of_current_exception();

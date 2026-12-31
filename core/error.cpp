@@ -176,6 +176,12 @@ QString message(const Error& error) {
                                                "in and try again."));
 }
 
+void stop_if_asked(const std::stop_token& stop) {
+    if (stop.stop_requested()) {
+        throw Refusal({ErrorKind::cancelled});
+    }
+}
+
 Error error_of_current_exception() {
     try {
         throw;

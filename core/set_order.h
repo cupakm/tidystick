@@ -8,6 +8,7 @@
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -59,6 +60,11 @@ inline constexpr std::uintmax_t slots_of_a_name_of_ours = 1;
 [[nodiscard]] std::filesystem::path drive_root(std::filesystem::path path);
 
 [[nodiscard]] bool is_fat(const std::filesystem::path& folder);
+[[nodiscard]] bool is_exfat(const std::filesystem::path& folder);
+
+// The most clusters of a drive that count as free and that the system may answer "no space" for all the same: with one more
+// free it finds one, wherever it looks from. More than none on exFAT alone.
+[[nodiscard]] std::uintmax_t clusters_not_found(const std::filesystem::path& folder);
 
 // A rename that never replaces an existing file.
 void move_entry(const std::filesystem::path& from, const std::filesystem::path& to);
@@ -80,10 +86,19 @@ void bring_back(const std::filesystem::path& folder, const Names& users, TakenNa
 [[nodiscard]] std::vector<std::pair<std::string, std::filesystem::path>> entries_brought_back(
     const std::filesystem::path& folder);
 
-// The clusters that setting the order of these names takes at most.
+[[nodiscard]] std::uintmax_t clusters_of(std::uintmax_t bytes, std::uintmax_t cluster_bytes);
+
+// The clusters that a folder of these names takes at most, and that setting their order does.
+[[nodiscard]] std::uintmax_t clusters_of_folder(const Names& names, std::uintmax_t cluster_bytes);
 [[nodiscard]] std::uintmax_t clusters_to_order(const Names& names, std::uintmax_t cluster_bytes);
 
-// Refuses names that do not fit a top folder of fixed size (FAT16); extra_slots counts slots the run itself will add.
+// The slots of a top folder of fixed size (FAT16); none where the folder grows.
+[[nodiscard]] std::optional<std::uintmax_t> fixed_slots_of(const std::filesystem::path& folder);
+
+// The slots that names take at most in such a folder; extra_slots counts slots the run itself will add.
+[[nodiscard]] std::uintmax_t slots_in_a_top_folder(const Names& names, std::uintmax_t extra_slots = 0);
+
+// Refuses names that do not fit it.
 void check_fixed_slots(const std::filesystem::path& folder, const Names& names, std::uintmax_t extra_slots = 0);
 
 // Sets the order, or puts the entries back before it fails; what would run out of space halfway is refused before the

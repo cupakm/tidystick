@@ -15,6 +15,11 @@
 
 namespace tidystick {
 
+// Writes all of the drive that the folder is on, and waits for it (syncfs). It is not for what holds a file or folder open
+// already: Linux tells each open one of a failed write once, so DriveLock::flush, at the end, still tells of an error that
+// was dropped here.
+void flush_drive(const std::filesystem::path& folder);
+
 // Its cluster is taken on the drive before its name is there. False when there is something of that name.
 [[nodiscard]] bool make_folder(const std::filesystem::path& path);
 

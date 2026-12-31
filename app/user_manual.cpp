@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "user_manual.h"
 
+#include "languages.h"
 #include "translations.h"
 
 #include <QCoreApplication>
@@ -15,7 +16,8 @@ using namespace Qt::StringLiterals;
 namespace tidystick::manual {
 namespace {
 
-const QString english = u"en"_s;
+// The language every page has.
+const QString english = QString::fromLatin1(languages.front());
 const QString manual_path = u"/manual/"_s;
 
 bool browser_opens(const QUrl& url) {
@@ -38,18 +40,7 @@ void open_or_say(QWidget* parent, const QUrl& url, const char* title, const char
 
 }  // namespace
 
-QString language_for(const QLocale& locale) {
-    if (locale.language() == QLocale::Slovak) {
-        return u"sk"_s;
-    }
-    if (locale.language() == QLocale::German) {
-        return u"de"_s;
-    }
-    return english;
-}
-
-QUrl url_for(const QLocale& locale) {
-    const QString language = language_for(locale);
+QUrl url_for(const QString& language) {
     const QString prefix = language == english ? QString() : u'/' + language;
     return {QString::fromLatin1(website_url) + prefix + manual_path};
 }
@@ -65,7 +56,7 @@ void open_website(QWidget* parent) {
 
 void open_contents(QWidget* parent) {
     // The manual in the language the window's texts are in, not only the system locale's first one.
-    open_or_say(parent, url_for(QLocale(installed_ui_language())), QT_TRANSLATE_NOOP("tidystick::manual", "Manual"),
+    open_or_say(parent, url_for(installed_ui_language()), QT_TRANSLATE_NOOP("tidystick::manual", "Manual"),
                 QT_TRANSLATE_NOOP("tidystick::manual", "The manual could not be opened. It is %1."));
 }
 

@@ -6,6 +6,7 @@
 #include "set_order.h"
 
 #include <QChar>
+#include <QFile>
 #include <QRegularExpression>
 #include <QStringView>
 
@@ -40,14 +41,8 @@ bool is_name_of_copying(const std::string& name) {
 bool is_reserved(const QString& name, const Place& place) {
     const std::string text = name.toUpper().toStdString();
     return text == first_work_folder || text == second_work_folder || is_plug(text) ||
-           (place.path.isEmpty() && is_name_of_copying(text)) ||
+           (place.path.isEmpty() && is_name_of_copying(text)) || is_trash(name, place) ||
            (!place.folder && is_boot_file(place.path + QStringList{name}));
-}
-
-// Where a file's ending begins, its dot included; the name's length when it has none.
-qsizetype ending_of(const QString& name) {
-    const qsizetype dot = name.lastIndexOf(u'.');
-    return dot > 0 && name.size() - dot <= longest_ending ? dot : name.size();
 }
 
 // Cut before the ending, never between the two halves of a character.
@@ -55,7 +50,7 @@ QString cut_to(const QString& name, qsizetype most, bool folder) {
     if (name.size() <= most) {
         return name;
     }
-    const QString ending = folder ? QString() : name.sliced(ending_of(name));
+    const QString ending = folder ? QString() : ending_of(name);
     QString stem = name.first(most - ending.size());
     if (stem.back().isHighSurrogate()) {
         stem.chop(1);
@@ -101,9 +96,9 @@ QString name_for_drive(const QString& name, const Place& place) {
     return is_reserved(fitting, place) ? cut_to(fitting, longest_name - 1, true) + stand_in : fitting;
 }
 
-bool is_trash_name(const QString& name) {
+bool is_trash(const QString& name, const Place& place) {
     static const QRegularExpression trash_name(QStringLiteral("^\\.Trash(-\\d+)?$"));
-    return trash_name.match(name).hasMatch();
+    return place.folder && place.path.isEmpty() && trash_name.match(name).hasMatch();
 }
 
 QString name_key(const QString& name) {
@@ -112,13 +107,22 @@ QString name_key(const QString& name) {
     return key;
 }
 
+QString name_key(const std::string& name) {
+    return name_key(QFile::decodeName(name.c_str()));
+}
+
+QString ending_of(const QString& name) {
+    const qsizetype dot = name.lastIndexOf(u'.');
+    return dot > 0 && name.size() - dot <= longest_ending ? name.sliced(dot) : QString();
+}
+
 QString free_name(const QString& name, bool folder, const std::function<bool(const QString&)>& is_taken) {
     QString candidate = name;
-    const qsizetype stem = folder ? name.size() : ending_of(name);
+    const QString ending = folder ? QString() : ending_of(name);
+    const QString stem = name.chopped(ending.size());
     for (int number = first_copy_number; is_taken(candidate); ++number) {
         const QString mark = QStringLiteral(" (%1)").arg(number);
-        candidate = cut_to(name.first(stem), longest_name - mark.size() - (name.size() - stem), true) + mark +
-                    name.sliced(stem);
+        candidate = cut_to(stem, longest_name - mark.size() - ending.size(), true) + mark + ending;
     }
     return candidate;
 }

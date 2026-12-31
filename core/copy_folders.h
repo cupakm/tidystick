@@ -5,6 +5,7 @@
 // (docs/design/core-write.md says why they are). Every function here throws: Refusal, or the file system's own errors.
 #pragma once
 
+#include "pull_safe.h"
 #include "set_order.h"
 
 #include <cstdint>
@@ -28,6 +29,10 @@ namespace tidystick {
 
 // Whether that holds something the next write has to finish or to clear away.
 [[nodiscard]] bool is_work_left_by_copying(const std::filesystem::path& entry);
+
+// Removes what is in the folder but the one entry kept, each before the folder it is in; the folder itself stays. What
+// another drive is mounted on stays, and a folder that still holds something. False when more than the kept entry stayed.
+[[nodiscard]] bool remove_all_in(const std::filesystem::path& folder, Removals& removals, const std::filesystem::path& kept = {});
 
 // The folder a file is copied in until it is whole. A rename out of it takes the old name off the drive before the new one
 // is there, so that no pull leaves a file under two names on the same clusters.
@@ -85,10 +90,10 @@ private:
 // Those an interrupted run left whole.
 [[nodiscard]] std::vector<RescueFolder> whole_rescue_folders(const std::filesystem::path& root);
 
-// What of an interrupted copying is worth nothing: the copy folder and the rescue folders that are not whole. How many
-// clusters the files in them take, and their removal. A folder of the names listed was the user's when the drive was read,
-// and stays so while a write takes files out of it.
-[[nodiscard]] std::uintmax_t clusters_of_worthless_copies(const std::filesystem::path& root, std::uintmax_t cluster_bytes);
+// What of an interrupted copying is worth nothing: the copy folder and the rescue folders that are not whole. The sizes of
+// the files in them, and their removal. A folder of the names listed was the user's when the drive was read, and stays so
+// while a write takes files out of it.
+[[nodiscard]] std::vector<std::uintmax_t> sizes_of_worthless_copies(const std::filesystem::path& root);
 void remove_worthless_copies(const std::filesystem::path& root, const Names& listed);
 [[nodiscard]] bool contains_own_name(const Names& names, std::string_view own);
 

@@ -32,6 +32,10 @@ namespace {
 namespace fs = std::filesystem;
 
 constexpr long fat_magic = 0x4d44;
+constexpr long exfat_magic = 0x2011bab0;
+// exFAT on Linux looks for a free cluster in the bitmap's words of 64, from the one it starts in, there without those before
+// its start, and never comes back to them (exfat_find_free_bitmap in fs/exfat/balloc.c, up to 7.0 at least).
+constexpr std::uintmax_t most_clusters_not_found = 63;
 // Plugs, folders that fill holes: the prefix and two digits.
 constexpr std::string_view plug_prefix = "TIDYST";
 constexpr std::size_t plug_digits = 2;
@@ -57,6 +61,11 @@ std::uintmax_t slots_of(const std::string& name) {
     return static_cast<std::uintmax_t>(QFile::decodeName(name.c_str()).size()) / fewest_characters_a_slot + 1;
 }
 
+bool is_of(const fs::path& folder, long magic) {
+    struct statfs system{};
+    return statfs(folder.c_str(), &system) == 0 && system.f_type == magic;
+}
+
 struct statvfs space_of(const fs::path& folder) {
     struct statvfs system{};
     if (statvfs(folder.c_str(), &system) != 0) {
@@ -68,22 +77,6 @@ struct statvfs space_of(const fs::path& folder) {
 void move_all(std::span<const std::string> names, const fs::path& from, const fs::path& to) {
     for (const std::string& name : names) {
         move_entry(from / name, to / name);
-    }
-}
-
-// A rename between folders is not atomic on vfat, so each phase of renames is written back before the next one
-// starts: a pull in between finds the drive as of the last whole phase, not half a rename.
-void sync_folder(const fs::path& folder) {
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg): open is one
-    const int file = open(folder.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-    if (file < 0) {
-        throw fs::filesystem_error("open", folder, std::error_code(errno, std::generic_category()));
-    }
-    const int written = syncfs(file);
-    const int saved = errno;
-    static_cast<void>(close(file));
-    if (written != 0) {
-        throw fs::filesystem_error("sync", folder, std::error_code(saved, std::generic_category()));
     }
 }
 
@@ -150,7 +143,7 @@ void move_with_plugs(const Names& names, const fs::path& from, const fs::path& t
         move_all(all.subspan(placed, end - placed), from, to);
         const std::size_t in_order = count_in_order(all.first(end), names_in(to));
         if (in_order == end) {
-            sync_folder(to);
+            flush_drive(to);
             placed = end;
             batch *= 2;
             continue;
@@ -163,34 +156,39 @@ void move_with_plugs(const Names& names, const fs::path& from, const fs::path& t
             throw Refusal({ErrorKind::order_not_set, path_from_top(drive_root(to), to)});
         }
         fs::create_directory(to / plug_name(plug++));
-        sync_folder(to);
+        flush_drive(to);
         placed = in_order;
         batch = 1;
     }
 }
 
+// A file of a work folder's name would make every rename of the order fail as a change.
+void refuse_file_in_place_of(const fs::path& work_folder) {
+    if (fs::exists(work_folder) && !fs::is_directory(work_folder)) {
+        throw Refusal({ErrorKind::work_folder_name, path_from_top(drive_root(work_folder.parent_path()), work_folder)});
+    }
+}
+
+// A rename between folders is not atomic on vfat, so each phase of renames is written back before the next one
+// starts: a pull in between finds the drive as of the last whole phase, not half a rename.
 void write_order(const fs::path& folder, const Names& wanted,
                  void (*move_back)(const Names&, const fs::path&, const fs::path&)) {
     const fs::path first = folder / first_work_folder;
     const fs::path second = folder / second_work_folder;
-    // A file of a work folder's name would make every rename of the order fail as a change: both are refused before
-    // the first rename, not the second one after the entries have moved.
-    for (const fs::path& work : {first, second}) {
-        if (fs::exists(work) && !fs::is_directory(work)) {
-            throw Refusal({ErrorKind::work_folder_name, path_from_top(drive_root(folder), work)});
-        }
-    }
+    // Both before the first rename, not the second one after the entries have moved.
+    refuse_file_in_place_of(first);
+    refuse_file_in_place_of(second);
     fs::create_directory(first);
     move_all(wanted, folder, first);
-    sync_folder(folder);
+    flush_drive(folder);
     fs::create_directory(second);
     move_all(wanted, first, second);
-    sync_folder(folder);
+    flush_drive(folder);
     // The first folder may lie in a hole before the second; made anew, it plugs that hole until the entries are back.
     fs::remove(first);
     fs::create_directory(first);
     move_back(wanted, second, folder);
-    sync_folder(folder);
+    flush_drive(folder);
     // The plugs first: they are there only beside a work folder, where bring_back finds them.
     remove_plugs(folder, wanted);
     fs::remove(second);
@@ -234,8 +232,15 @@ bool is_plug(std::string_view name) {
 }
 
 bool is_fat(const fs::path& folder) {
-    struct statfs system{};
-    return statfs(folder.c_str(), &system) == 0 && system.f_type == fat_magic;
+    return is_of(folder, fat_magic);
+}
+
+bool is_exfat(const fs::path& folder) {
+    return is_of(folder, exfat_magic);
+}
+
+std::uintmax_t clusters_not_found(const fs::path& folder) {
+    return is_exfat(folder) ? most_clusters_not_found : 0;
 }
 
 void move_entry(const fs::path& from, const fs::path& to) {
@@ -246,10 +251,7 @@ void move_entry(const fs::path& from, const fs::path& to) {
 
 void make_work_folder(const fs::path& folder, std::string_view name) {
     const fs::path work = folder / name;
-    // A file of a work folder's name would make every rename of the order fail as a change.
-    if (fs::exists(work) && !fs::is_directory(work)) {
-        throw Refusal({ErrorKind::work_folder_name, path_from_top(drive_root(folder), work)});
-    }
+    refuse_file_in_place_of(work);
     static_cast<void>(make_folder(work));
 }
 
@@ -314,7 +316,7 @@ void bring_back(const fs::path& folder, const Names& users, TakenName taken_name
             fs::remove(work);
         }
     }
-    sync_folder(folder);
+    flush_drive(folder);
     if (!taken.empty()) {
         throw Refusal({ErrorKind::name_taken, taken});
     }
@@ -327,7 +329,7 @@ std::vector<std::pair<std::string, fs::path>> entries_brought_back(const fs::pat
     for (const std::string& name : names_in(folder)) {
         if (!interrupted || !is_ours(folder / name)) {
             entries.emplace_back(name, folder / name);
-            keys.insert(name_key(QFile::decodeName(name.c_str())));
+            keys.insert(name_key(name));
         }
     }
     for (const char* work_name : {first_work_folder, second_work_folder}) {
@@ -348,23 +350,40 @@ std::vector<std::pair<std::string, fs::path>> entries_brought_back(const fs::pat
     return entries;
 }
 
-std::uintmax_t clusters_to_order(const Names& names, std::uintmax_t cluster_bytes) {
+std::uintmax_t clusters_of(std::uintmax_t bytes, std::uintmax_t cluster_bytes) {
+    return (bytes + cluster_bytes - 1) / cluster_bytes;
+}
+
+std::uintmax_t clusters_of_folder(const Names& names, std::uintmax_t cluster_bytes) {
     std::uintmax_t slot_count = most_slots_beside_the_name;
     for (const std::string& name : names) {
         slot_count += slots_of(name) + most_slots_beside_the_name;
     }
-    return (slot_count * slot_bytes + cluster_bytes - 1) / cluster_bytes * folders_that_grow;
+    return clusters_of(slot_count * slot_bytes, cluster_bytes);
 }
 
-void check_fixed_slots(const fs::path& folder, const Names& names, std::uintmax_t extra_slots) {
+std::uintmax_t clusters_to_order(const Names& names, std::uintmax_t cluster_bytes) {
+    return clusters_of_folder(names, cluster_bytes) * folders_that_grow;
+}
+
+std::optional<std::uintmax_t> fixed_slots_of(const fs::path& folder) {
     if (!is_fat(folder) || space_of(folder).f_blocks >= fewest_fat32_clusters || drive_root(folder) != folder) {
-        return;
+        return std::nullopt;
     }
+    return static_cast<std::uintmax_t>(status_of(folder).st_size) / slot_bytes;
+}
+
+std::uintmax_t slots_in_a_top_folder(const Names& names, std::uintmax_t extra_slots) {
     std::uintmax_t slot_count = slots_of_the_rest + extra_slots;
     for (const std::string& name : names) {
         slot_count += slots_of(name) + 1;
     }
-    if (slot_count * slot_bytes > static_cast<std::uintmax_t>(status_of(folder).st_size)) {
+    return slot_count;
+}
+
+void check_fixed_slots(const fs::path& folder, const Names& names, std::uintmax_t extra_slots) {
+    const std::optional<std::uintmax_t> fixed = fixed_slots_of(folder);
+    if (fixed && slots_in_a_top_folder(names, extra_slots) > *fixed) {
         throw Refusal({ErrorKind::too_many_files});
     }
 }
@@ -374,7 +393,8 @@ void set_order(const fs::path& folder, const Names& wanted) {
     const std::uintmax_t slots_of_ours = (names_in(folder).size() - names_to_order(folder).size()) * slots_of_a_name_of_ours;
     check_fixed_slots(folder, wanted, slots_of_ours);
     const struct statvfs system = space_of(folder);
-    if (system.f_bavail < clusters_to_order(wanted, system.f_frsize)) {
+    const std::uintmax_t not_found = clusters_not_found(folder);
+    if (system.f_bavail < clusters_to_order(wanted, system.f_frsize) + not_found) {
         throw Refusal({ErrorKind::no_space_to_order});
     }
     try {
@@ -385,7 +405,7 @@ void set_order(const fs::path& folder, const Names& wanted) {
             // halfway through it. The reservation is the worst case (most_plugs) on purpose: a pass that runs out of
             // space halfway may leave entries in the work folders, to be finished only by the next run.
             const struct statvfs again = space_of(folder);
-            if (again.f_bavail < clusters_to_order(wanted, again.f_frsize) + most_plugs) {
+            if (again.f_bavail < clusters_to_order(wanted, again.f_frsize) + most_plugs + not_found) {
                 throw Refusal({ErrorKind::no_space_to_order});
             }
             check_fixed_slots(folder, wanted, most_plugs + slots_of_ours);

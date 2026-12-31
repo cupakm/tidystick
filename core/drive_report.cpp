@@ -25,12 +25,6 @@ std::size_t index_of(int entry) {
     return static_cast<std::size_t>(entry);
 }
 
-QString ending_of(const QString& name) {
-    const qsizetype dot = name.lastIndexOf(u'.');
-    // A name that only starts with a dot has no ending.
-    return dot <= 0 ? QString() : name.sliced(dot + 1).toLower();
-}
-
 // How many of the folder's entries a run of the others in name order leaves out; they are the ones to move.
 int out_of_place(const DriveContents& contents, const std::vector<int>& entries, const NameOrder& comes_first) {
     std::vector<QString> names;
@@ -63,9 +57,9 @@ ContentsReport report_on(const DriveContents& contents) {
         if (entry.parent == no_entry) {
             continue;
         }
-        const bool is_trash = entry.parent == top_entry && entry.folder && is_trash_name(decoded(entry.name));
-        trash_root[at] = is_trash ? static_cast<int>(at) : trash_root[index_of(entry.parent)];
-        if (is_trash) {
+        const bool trash_itself = entry.parent == top_entry && is_trash(decoded(entry.name), {.folder = entry.folder});
+        trash_root[at] = trash_itself ? static_cast<int>(at) : trash_root[index_of(entry.parent)];
+        if (trash_itself) {
             trash[static_cast<int>(at)].name = decoded(entry.name);
         } else if (trash_root[at] != no_entry) {
             TrashFolder& folder = trash[trash_root[at]];
@@ -76,7 +70,7 @@ ContentsReport report_on(const DriveContents& contents) {
         } else {
             ++report.files;
             report.bytes += entry.size;
-            FileType& type = types[ending_of(decoded(entry.name))];
+            FileType& type = types[ending_of(decoded(entry.name)).mid(1).toLower()];
             type.files += 1;
             type.bytes += entry.size;
         }

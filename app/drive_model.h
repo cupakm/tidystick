@@ -41,9 +41,14 @@ public:
     [[nodiscard]] const Arrangement& arrangement() const { return m_arrangement; }
     // Another list, without a way back to the one before.
     void set_arrangement(Arrangement arrangement);
-    void set_tags(int entry, const std::optional<AudioTags>& tags);
-    // What the sizes of the songs to convert are estimated by.
+    // Whether they show that the song is in the format already that it was to be converted to; its row then changes by
+    // update_marks().
+    bool set_tags(int entry, const std::optional<AudioTags>& tags);
+    void update_marks();
+    // The window's one copy, read as it opens and as its own dialog does: the sizes in the list, the space text and the
+    // write go by it, so what another window saves meanwhile does not part them.
     void set_conversion_settings(const ConversionSettings& settings);
+    [[nodiscard]] const ConversionSettings& conversion_settings() const { return m_conversion_settings; }
     // Off while the drive is being written: nothing can be dragged or dropped.
     void set_editable(bool editable) { m_editable = editable; }
     [[nodiscard]] QUndoStack& undo_stack() { return m_undo_stack; }
@@ -111,6 +116,8 @@ private:
     void insert_rows(int folder, const std::vector<int>& after);
     void use_children(int folder, std::vector<int> children);
     void update_rows(int folder);
+    // The marks and the sizes of all rows, once they may have changed.
+    void show_marks();
     [[nodiscard]] QString text(int entry, int column) const;
     [[nodiscard]] QString tool_tip(int entry, int column) const;
     // What the conversion does to the song, said where its mark and format are.

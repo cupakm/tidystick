@@ -7,6 +7,7 @@
 #include "drive_contents.h"
 #include "drive_names.h"
 #include "incoming.h"
+#include "plan_room.h"
 #include "write_drive.h"
 
 #include <QString>
@@ -14,6 +15,7 @@
 
 #include <cassert>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <optional>
 #include <set>
@@ -123,12 +125,14 @@ public:
     // To be deleted from the drive: itself, or the folder it is in.
     [[nodiscard]] bool is_deleted(int number) const { return entry(number).deleted; }
     [[nodiscard]] const std::optional<AudioTags>& tags(int number) const;
-    // The format the song is converted to on its way, if it is.
+    // The format the song is converted to on its way, if it is. A mark for the format that its contents, read later, turn out
+    // to have is none; it stays in the entry, as undo and redo set it.
     [[nodiscard]] std::optional<AudioFormat> conversion(int number) const;
     // The format the song is in: as its contents tell, else by the ending of its name on the drive or the computer.
     [[nodiscard]] AudioFormat source_format(int number) const;
     // It is converted from a lossy format to another, which loses a little more.
     [[nodiscard]] bool loses_more(int number) const;
+    // The marks follow by update_marks(), when the song's conversion counts no more.
     void set_tags(int number, const std::optional<AudioTags>& tags);
     // Where the file can be read now; `root` is the drive's top folder.
     [[nodiscard]] std::filesystem::path readable_path(int number, const std::filesystem::path& root) const;
@@ -138,7 +142,7 @@ public:
     // Of what is not to be deleted.
     [[nodiscard]] std::uintmax_t bytes_in(int number) const { return bytes_under(number, false, {}); }
     // A file's size, a folder's of what is in it, as the write leaves them, a converted song at the size it is likely
-    // to have by the settings (estimated_size); for an entry to be deleted, what it takes on the drive now.
+    // to have by the settings (likely_size); for an entry to be deleted, what it takes on the drive now.
     [[nodiscard]] std::uintmax_t listed_size(int number, const ConversionSettings& settings = {}) const {
         return bytes_under(number, is_deleted(number), settings);
     }
@@ -151,6 +155,15 @@ public:
     [[nodiscard]] bool was_top_folder(const QString& name) const;
     // Another drive is mounted on the folder itself: nothing comes into it, and it is never moved, renamed or deleted.
     [[nodiscard]] bool is_other_drive(int number) const;
+    // A folder that something may be put into, by a move or from the computer: not the trash, where nothing shows it, nor
+    // one that is to be deleted or that another drive is mounted on.
+    [[nodiscard]] bool takes_entries(int number) const;
+    // The top folder, the trash and what is to be deleted stay as they are.
+    [[nodiscard]] bool can_move_or_rename(int number) const;
+    // A folder whose entries may be sorted and numbered; one with another drive on it is listed empty.
+    [[nodiscard]] bool can_sort(int number) const;
+    // None of the entries is on the drive, nor anything in them: they are taken out of the list, with nothing to be deleted.
+    [[nodiscard]] bool are_new(const std::vector<int>& entries) const;
 
     [[nodiscard]] bool differs_from_drive() const;
     // What the drive is to be told: the entries to delete hang on no folder; a song of the drive that is converted is
@@ -158,18 +171,23 @@ public:
     [[nodiscard]] DrivePlan write_plan(const ConversionSettings& settings = {}) const;
     // The songs that are converted on their way, by the format they go to.
     [[nodiscard]] std::map<AudioFormat, int> conversions() const;
+    // Those marked for a format they turned out to have, by that format: the marks that count as none.
+    [[nodiscard]] std::map<AudioFormat, int> converted_already() const;
     [[nodiscard]] bool has_lossy_conversions() const;
     // The songs of the drive whose converted copies replace them: the originals that go.
     [[nodiscard]] std::vector<int> replaced_by_conversions() const;
-    // Of the new entries and the converted copies of songs of the drive; a converted song at the size it is likely to
-    // have by the settings (estimated_size).
-    [[nodiscard]] std::uintmax_t bytes_to_copy(const ConversionSettings& settings = {}) const;
-    // Of the entries that are to be deleted from the drive, and of the songs whose converted copies replace them.
-    [[nodiscard]] std::uintmax_t bytes_to_delete() const;
-    // Of the same, those that go before anything is copied: the room they take is free for the new files from the start.
-    [[nodiscard]] std::uintmax_t bytes_to_delete_first() const;
+    // What the write will count of the plan, but a converted song at the size it is likely to have by the settings
+    // (likely_size).
+    [[nodiscard]] PlanRoom room(const ConversionSettings& settings, const Leftovers& leftovers,
+                                std::uintmax_t cluster_bytes) const;
     // The entries of the drive that are to be deleted and are not in a folder that is: what is to be asked about.
     [[nodiscard]] std::vector<int> deletions() const;
+    // How much of the drive goes, with all that is in those.
+    struct DeletedCounts {
+        int files = 0;
+        int folders = 0;
+    };
+    [[nodiscard]] DeletedCounts deleted_counts() const;
     [[nodiscard]] bool has_deletions() const;
     // Where an entry of the drive is now, as the drive has it: a folder ends with a slash.
     [[nodiscard]] QString path_on_drive(int number) const;
@@ -180,8 +198,6 @@ public:
     // Changes; none is made before apply().
     [[nodiscard]] Move move(const std::vector<int>& entries, int folder, int row) const;
     [[nodiscard]] Change sort(int folder, SortKey key) const;
-    // New entries alone; empty when one of them has entries from the drive in it.
-    [[nodiscard]] Change take_out(const std::vector<int>& entries) const;
     // What is new and holds nothing from the drive is taken out of the list; the rest is marked for deletion, with all
     // that is in it. The trash is emptied, not deleted. What holds a folder with another drive mounted on it stays.
     [[nodiscard]] Change delete_entries(const std::vector<int>& entries) const;
@@ -202,7 +218,7 @@ public:
     // each gets the format's ending. A song in that format is left as it is, or, when it is marked for another one,
     // is no longer converted.
     [[nodiscard]] Converted convert(const std::vector<int>& entries, AudioFormat target) const;
-    // How many of the files have the name of one that is there already.
+    // How many of the files have the name of one that is there already: those that add() leaves out by that policy.
     [[nodiscard]] int count_duplicates(const Incoming& incoming, int folder) const;
     // Adds the entries to the list's numbers, hanging on no folder until the change is applied.
     [[nodiscard]] Change add(const Incoming& incoming, int folder, int row, DuplicatePolicy policy);
@@ -240,6 +256,8 @@ private:
     [[nodiscard]] const DriveEntry& seen_entry(int on_drive) const {
         return m_seen.entries.at(static_cast<std::size_t>(on_drive));
     }
+    // Those under it, it among them, every folder before what is in it.
+    [[nodiscard]] std::vector<int> entries_under(int number) const { return hung_entries(m_plan, number); }
     [[nodiscard]] bool has_ancestor_in(int number, const std::set<int>& entries) const;
     // Of what is not to be deleted, or with `on_drive_now` of what is on the drive now.
     [[nodiscard]] std::uintmax_t bytes_under(int number, bool on_drive_now, const ConversionSettings& settings) const;
@@ -251,21 +269,20 @@ private:
     [[nodiscard]] bool is_below_deleted_of_drive(int number) const;
     // The entry's change that leaves everything as it is, for a change of one part of it.
     [[nodiscard]] EntryChange unchanged(int number) const;
-    // The ending its name has on the drive, or had on the computer: ".flac".
-    [[nodiscard]] QString original_ending(int number) const;
+    // The name it has on the drive, or had on the computer.
+    [[nodiscard]] QString original_name(int number) const;
+    // A conversion to the format would make what the song is already: by its contents, else by the ending of its name.
+    [[nodiscard]] bool is_in_format(int number, AudioFormat target) const;
     // The files under the entries that a conversion may take: no folder, nothing deleted, nothing in the trash.
     [[nodiscard]] std::vector<int> files_in(const std::vector<int>& entries) const;
-    // The name an incoming entry gets in a folder, before a clash with another is solved.
-    [[nodiscard]] QString name_to_come(const IncomingEntry& incoming, int parent) const;
-    [[nodiscard]] bool is_replaced(int number, const std::set<std::pair<int, QString>>& coming) const;
     // The folder's entries by what the drive compares of their names.
     [[nodiscard]] std::map<QString, int> by_key(int folder) const;
     // Of the maps by folder the folder's, made by by_key() when it is asked for first.
     std::map<QString, int>& known_names(std::map<int, std::map<QString, int>>& known, int folder) const;
-    // Where a name in the folder stands.
-    [[nodiscard]] Place place_in(int folder, bool is_folder) const;
-    // What fault the name has of itself, in the entry's place: not what it clashes with.
-    [[nodiscard]] NameProblem own_name_problem(int number, const QString& name) const;
+    // What stands against the name for the entry in the folder, where it is or is to come. `is_taken` answers for the name
+    // by its name_key(): each change knows the names as it leaves them.
+    [[nodiscard]] NameProblem name_problem_in(int number, int folder, const QString& name,
+                                              const std::function<bool(const QString&)>& is_taken) const;
     // An entry's name before and after numbering.
     struct NumberWish {
         int entry = no_entry;
@@ -279,6 +296,12 @@ private:
     // name, else its own stands.
     [[nodiscard]] bool makes_boot_file(int number, int folder, const QString& as_name = {}) const;
     int add_entry(const IncomingEntry& incoming, const QString& name, int parent);
+    // The change that add() answers with, and how many files it left out.
+    struct Added {
+        Change change;
+        int left_out = 0;
+    };
+    Added add_all(const Incoming& incoming, int folder, int row, DuplicatePolicy policy);
     void sort_children(std::vector<int>& list, SortKey key) const;
     void mark_children(int folder);
     // Entries that hang on the top folder, the trash's too.

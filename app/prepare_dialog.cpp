@@ -99,35 +99,35 @@ PrepareDialog::PrepareDialog(const Subject& subject, QWidget* parent) : QDialog(
 
     auto* rows = new QGridLayout;
     rows->setColumnStretch(1, 1);
-    const QString maker = QStringList{drive.maker, drive.model}.join(u' ').simplified();
+    const QString maker = maker_and_model(drive);
     add_row(rows, drive.kind == DriveKind::disk ? tr("Hard disk:") : tr("Stick or card:"),
-            maker.isEmpty() ? size_text(drive.size) : tr("%1, %2").arg(maker, size_text(drive.size)));
-    add_row(rows, tr("Name now:"), drive.label.isEmpty() ? tr("None") : drive.label);
+            maker.isEmpty() ? size_text(drive.size) : tr("%1, %2").arg(maker, size_text(drive.size)), this);
+    add_name_now_row(rows, drive.label, this);
     if (!subject.held) {
         add_row(rows, tr("On it:"), drive.reason == DriveReason::no_file_system
                                         ? tr("Nothing that can be read here; it may still hold something")
-                                        : tr("Files that cannot be listed here"));
+                                        : tr("Files that cannot be listed here"), this);
     } else if (subject.held->top_names.isEmpty()) {
-        add_row(rows, tr("On it:"), tr("Nothing"));
+        add_row(rows, tr("On it:"), tr("Nothing"), this);
     } else {
         const QString files = tr("%n file(s), %1", nullptr, subject.held->files)
                                   .arg(size_text(static_cast<qint64>(subject.held->bytes)));
-        add_row(rows, tr("On it:"), files + u'\n' + names_text(subject.held->top_names));
+        add_row(rows, tr("On it:"), files + u'\n' + names_text(subject.held->top_names), this);
     }
     if (has_other_parts) {
         add_row(rows, tr("Also:"), tr("It is divided into several parts. All of them are erased, also what cannot be "
-                                      "listed here: %1").arg(part_names(drive).join(QStringLiteral(", "))));
+                                      "listed here: %1").arg(part_names(drive).join(QStringLiteral(", "))), this);
     }
     if (subject.starts_computer || drive.marked_active) {
         add_row(rows, tr("Also:"),
                 subject.starts_computer
                     ? tr("It starts a computer or installs a system on one, and will not do so any more.")
-                    : tr("It is marked as one that starts a computer. If it does, it will not do so any more."));
+                    : tr("It is marked as one that starts a computer. If it does, it will not do so any more."), this);
     }
     const auto fat_partition = prepared_partition(drive.size, FileSystemKind::fat);
     if (fat_partition.size > 0) {
         add_row(rows, tr("Also:"),
-                tr("Only its first %1 can be used afterwards.").arg(size_text(fat_partition.size)));
+                tr("Only its first %1 can be used afterwards.").arg(size_text(fat_partition.size)), this);
     }
     layout->addLayout(rows);
     layout->addSpacing(style()->pixelMetric(QStyle::PM_LayoutVerticalSpacing));
@@ -135,15 +135,7 @@ PrepareDialog::PrepareDialog(const Subject& subject, QWidget* parent) : QDialog(
     m_label = make_label_edit(FileSystemKind::fat, this);
     m_label->setObjectName(QStringLiteral("label"));
     m_label->setText(prepared_label(drive.label));
-    auto* label_text = new QLabel(tr("&New name:"), this);
-    label_text->setBuddy(m_label);
-    const int row = rows->rowCount();
-    rows->addWidget(label_text, row, 0);
-    auto* label_row = new QHBoxLayout;
-    label_row->addWidget(m_label);
-    label_row->addWidget(new QLabel(tr("at most %1 letters and digits").arg(longest_label), this));
-    label_row->addStretch(1);
-    rows->addLayout(label_row, row, 1);
+    add_new_name_row(rows, m_label, FileSystemKind::fat, this);
 
     layout->addWidget(make_advanced());
 
@@ -186,12 +178,6 @@ void PrepareDialog::fill_in(const Preparation& preparation) {
     m_label->setText(preparation.label);
     m_large_files->setChecked(preparation.file_system == FileSystemKind::exfat);
     m_advanced->setChecked(m_large_files->isChecked());
-}
-
-void PrepareDialog::add_row(QGridLayout* rows, const QString& what, const QString& text) {
-    const int row = rows->rowCount();
-    rows->addWidget(new QLabel(what, this), row, 0, Qt::AlignTop);
-    rows->addWidget(plain_label(text, this), row, 1);
 }
 
 QWidget* PrepareDialog::make_advanced() {

@@ -8,6 +8,7 @@
 #include "user_manual.h"
 
 #include "fake_drives.h"
+#include "stand_before.h"
 #include "translations.h"
 
 #include <QApplication>
@@ -23,35 +24,16 @@ using namespace tidystick;
 namespace {
 
 // Of everything UDisks knows only the one loop device.
-class OneLoopDevice : public DriveSource {
+class OneLoopDevice : public OneDriveSource {
     Q_OBJECT
 
 public:
     explicit OneLoopDevice(const QString& device) : m_device(device), m_drives(sources(device)) {
-        connect(&m_drives, &Drives::changed, this, &DriveSource::changed);
-        connect(&m_drives, &Drives::mounted, this, &DriveSource::mounted);
-        connect(&m_drives, &Drives::mount_failed, this, &DriveSource::mount_failed);
-        connect(&m_drives, &Drives::ejected, this, &DriveSource::ejected);
-        connect(&m_drives, &Drives::eject_failed, this, &DriveSource::eject_failed);
-        connect(&m_drives, &Drives::prepared, this, &DriveSource::prepared);
-        connect(&m_drives, &Drives::prepare_failed, this, &DriveSource::prepare_failed);
-        connect(&m_drives, &Drives::renamed, this, &DriveSource::renamed);
-        connect(&m_drives, &Drives::rename_failed, this, &DriveSource::rename_failed);
+        stand_before(m_drives);
     }
-
-    [[nodiscard]] QList<Drive> list() const override {
-        QList<Drive> list = m_drives.list();
-        // Its part with the files may be a partition.
-        list.removeIf([this](const Drive& drive) { return !drive.id.startsWith(m_device + u'@'); });
-        return list;
-    }
-
-    [[nodiscard]] DriveService service() const override { return m_drives.service(); }
-    [[nodiscard]] std::optional<DriveDetails> details(const QString& id) const override { return m_drives.details(id); }
-    void refresh() override { m_drives.refresh(); }
 
     void mount(const QString& id) override {
-        if (is_ours(id)) {
+        if (is_listed(id)) {
             m_drives.mount(id);
         } else {
             qWarning() << "not the loop device, ignored:" << id;
@@ -59,7 +41,7 @@ public:
     }
 
     void eject(const QString& id) override {
-        if (is_ours(id)) {
+        if (is_listed(id)) {
             m_drives.eject(id);
         } else {
             qWarning() << "not the loop device, ignored:" << id;
@@ -68,7 +50,7 @@ public:
 
     // The library refuses loop devices.
     void prepare(const Drive& seen, const Preparation& preparation) override {
-        if (is_ours(seen.id)) {
+        if (is_listed(seen.id)) {
             m_drives.prepare(seen, preparation);
         } else {
             qWarning() << "not the loop device, ignored:" << seen.id;
@@ -77,7 +59,7 @@ public:
 
     // The library refuses loop devices here too.
     void rename(const Drive& seen, const QString& label) override {
-        if (is_ours(seen.id)) {
+        if (is_listed(seen.id)) {
             m_drives.rename(seen, label);
         } else {
             qWarning() << "not the loop device, ignored:" << seen.id;
@@ -85,14 +67,15 @@ public:
     }
 
 private:
+    // Its part with the files may be a partition.
+    [[nodiscard]] bool is_the_one(const Drive& drive) const override { return drive.id.startsWith(m_device + u'@'); }
+
     static DriveSources sources(const QString& device) {
         DriveSources sources;
         sources.loop_devices = {device};
         sources.may_ask = false;
         return sources;
     }
-
-    [[nodiscard]] bool is_ours(const QString& id) const { return std::ranges::contains(list(), id, &Drive::id); }
 
     QString m_device;
     Drives m_drives;

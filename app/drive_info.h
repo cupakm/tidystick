@@ -33,10 +33,6 @@ struct ContentsFacts {
 // is skipped and counted. Changes nothing: it opens no file for writing, and mounts nothing.
 [[nodiscard]] std::optional<ContentsFacts> read_facts(const std::filesystem::path& root, const std::stop_token& stop);
 
-// The file system's cluster size in bytes. Asked only once the drive's free space is known: before that the system
-// counts the free clusters, which takes seconds on a large drive.
-[[nodiscard]] std::optional<std::uintmax_t> read_cluster_bytes(const std::filesystem::path& root);
-
 enum class ContentsState {
     not_open, // the drive is not mounted: nothing of its contents is read
     reading,
@@ -51,9 +47,6 @@ struct InfoSubject {
     ContentsState state = ContentsState::not_open;
     // When `state` is `read`.
     ContentsFacts facts;
-    // Of the file system; `cluster_failed` once it was asked and could not be told.
-    std::optional<std::uintmax_t> cluster_bytes;
-    bool cluster_failed = false;
 };
 
 struct InfoRow {

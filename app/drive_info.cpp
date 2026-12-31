@@ -17,7 +17,6 @@
 #include <span>
 #include <utility>
 
-#include <sys/statvfs.h>
 
 namespace tidystick {
 namespace {
@@ -187,8 +186,8 @@ InfoSection drive_section(const InfoSubject& subject) {
     add(Words::tr("Counted as"), Words::tr("%1 (a guess from the device's signs)").arg(kind_text(drive.kind)));
     add(Words::tr("Size"), bytes_text(drive.size));
     if (drive.free_space) {
-        add(Words::tr("Used"), bytes_text(drive.part_size - *drive.free_space));
-        add(Words::tr("Free"), bytes_text(*drive.free_space));
+        add(Words::tr("Used"), bytes_text(drive.part_size - drive.free_space->bytes));
+        add(Words::tr("Free"), bytes_text(drive.free_space->bytes));
     } else {
         add(Words::tr("Used and free"), drive.mount_point.isEmpty() ? not_read(ContentsState::not_open)
                                                                      : Words::tr("Not known yet"));
@@ -225,13 +224,9 @@ InfoSection layout_section(const InfoSubject& subject) {
     const bool open = !drive.mount_point.isEmpty();
     const bool fat = nameable_file_system(drive.file_system).has_value();
     if (fat) {
-        // The system is not asked before the free space is known, as it then counts the free clusters.
-        const QString unknown = !open                   ? not_read(ContentsState::not_open)
-                                : subject.cluster_failed ? not_read(ContentsState::unreadable)
-                                                         : Words::tr("Not known yet");
+        const QString unknown = open ? Words::tr("Not known yet") : not_read(ContentsState::not_open);
         section.rows.append({Words::tr("Cluster size"),
-                             subject.cluster_bytes ? bytes_text(static_cast<qint64>(*subject.cluster_bytes)) : unknown,
-                             false});
+                             open && drive.free_space ? bytes_text(drive.free_space->cluster_bytes) : unknown, false});
     }
     section.rows.append({Words::tr("Open at"), open ? drive.mount_point : Words::tr("Not open"), false});
     if (open) {
@@ -360,14 +355,6 @@ std::optional<ContentsFacts> read_facts(const std::filesystem::path& root, const
     } catch (const std::exception&) {
         return std::nullopt;
     }
-}
-
-std::optional<std::uintmax_t> read_cluster_bytes(const std::filesystem::path& root) {
-    struct statvfs space{};
-    if (statvfs(root.c_str(), &space) != 0) {
-        return std::nullopt;
-    }
-    return space.f_bsize;
 }
 
 QList<InfoSection> info_sections(const InfoSubject& subject) {

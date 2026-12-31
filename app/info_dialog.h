@@ -13,20 +13,15 @@ class QTimer;
 
 namespace tidystick {
 
-// The threads that read a drive for its details. They outlive the window, as a reading can hang on a failing drive.
-struct InfoReaders {
-    Background contents;
-    Background cluster;
-};
-
 // The details of one drive for people who want them: selectable text and a button that copies it. Opening it mounts
 // nothing and writes nothing; the contents are read only when the drive is open already. Closing it waits for no
-// reading: those of `readers` are dropped, and end by themselves.
+// reading: that of `reader` is dropped, and ends by itself. The reader outlives the window, as a reading can hang on a
+// failing drive.
 class InfoDialog : public QDialog {
     Q_OBJECT
 
 public:
-    InfoDialog(InfoSubject subject, InfoReaders& readers, QWidget* parent = nullptr);
+    InfoDialog(InfoSubject subject, Background& reader, QWidget* parent = nullptr);
     ~InfoDialog() override;
     Q_DISABLE_COPY_MOVE(InfoDialog)
 
@@ -42,11 +37,9 @@ private:
     void show_sections();
     void copy();
     void read_contents();
-    void read_cluster();
 
     InfoSubject m_subject;
-    InfoReaders& m_readers;
-    bool m_cluster_asked = false;
+    Background& m_reader;
     QTextBrowser* m_text = nullptr;
     QPushButton* m_copy = nullptr;
     QTimer* m_copied = nullptr;

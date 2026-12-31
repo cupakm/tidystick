@@ -65,7 +65,7 @@ constexpr auto error_prefix = "org.freedesktop.UDisks2.Error."_L1;
 // The type Block.Format is given to leave no file system.
 constexpr auto empty_name = "empty"_L1;
 
-std::optional<qint64> space_at(const QString& mount_point) {
+std::optional<FreeSpace> space_at(const QString& mount_point) {
     const QByteArray place = QFile::encodeName(mount_point);
     struct stat folder{};
     struct stat above{};
@@ -75,7 +75,7 @@ std::optional<qint64> space_at(const QString& mount_point) {
         folder.st_dev == above.st_dev || statvfs(place.constData(), &space) != 0) {
         return std::nullopt;
     }
-    return static_cast<qint64>(space.f_bavail * space.f_frsize);
+    return FreeSpace{.bytes = static_cast<qint64>(space.f_bavail * space.f_frsize), .cluster_bytes = static_cast<qint64>(space.f_frsize)};
 }
 
 // Whether this user may write to the mount; unknown (nullopt) when the path is gone, which is no other user's.
@@ -183,6 +183,23 @@ std::optional<DriveError> objection(const Drive& seen, const FoundDrive& found) 
     return as_seen == seen ? std::nullopt : std::optional(DriveError::changed);
 }
 
+// Why this drive must not be renamed to `label`.
+std::optional<DriveError> rename_refusal(const Drive& seen, const FoundDrive& found, const QString& label) {
+    if (const auto error = objection(seen, found)) {
+        return error;
+    }
+    // Not a drive that is warned of or locked, so a card that starts a computer is not renamed on its mounting alone.
+    const auto file_system = nameable_file_system(found.drive.file_system);
+    if (seen.state != DriveState::usable || found.drive.state != DriveState::usable || found.files_path.isEmpty() ||
+        !file_system) {
+        return DriveError::locked;
+    }
+    if (fitted_label(label, *file_system) != label) {
+        return DriveError::bad_name;
+    }
+    return std::nullopt;
+}
+
 QLatin1StringView type_name(FileSystemKind kind) {
     return kind == FileSystemKind::exfat ? exfat_name : fat_name;
 }
@@ -253,6 +270,7 @@ private slots:
 
 private:
     using FailSignal = void (Drives::*)(const QString&, DriveError);
+    using DoneSignal = void (Drives::*)(const QString&);
     using FoundJob = std::function<void(const FoundDrive&)>;
 
     DriveSources sources;
@@ -278,7 +296,7 @@ private:
 
     struct Space {
         QString mount_point;
-        std::optional<qint64> free;
+        std::optional<FreeSpace> free;
         bool asking = false;
         bool ask_again = false;
         std::function<void()> after;
@@ -343,7 +361,7 @@ private:
     void answers_came(const QString& id);
     // What waited for the drive's answers, whatever is still out: the patience timer of a wait.
     void go_on_without_answers(const QString& id);
-    void space_told(const QString& id, const QString& mount_point, std::optional<qint64> free);
+    void space_told(const QString& id, const QString& mount_point, std::optional<FreeSpace> free);
     void send(const QDBusMessage& call, std::function<void(const QDBusMessage&)> answered, int limit = no_time_limit);
 
     void start_job(const QString& id, FailSignal failed, std::function<void()> job);
@@ -388,7 +406,8 @@ private:
     // with_drive() for a prepare that has changed the drive: another card may be in the reader by now, also under the
     // same id.
     void with_same_medium(const FoundDrive& before, FoundJob job);
-    void finish_prepare(const QString& id);
+    // UDisks has made what was asked of the drive's contents or name: done, unless the drive is listed no more.
+    void finish_changed(const QString& id, FailSignal failed, DoneSignal done);
     void rename_found(const Drive& seen, const FoundDrive& found, const QString& label);
     void set_label(const Drive& seen, const FoundDrive& found, const QString& label);
     void switch_off(const FoundDrive& found);
@@ -687,8 +706,8 @@ void DrivesPrivate::ask_space(const QString& id) {
     // Counting the free space of a large stick takes seconds the first time, and for ever on a dying one; the eject,
     // the prepare and the rename of this drive wait for it.
     const QString place = drive->mount_point;
-    ask_apart<std::optional<qint64>>([ask = sources.space, place] { return ask(place); },
-                                     [this, id, place](const std::optional<std::optional<qint64>>& free) {
+    ask_apart<std::optional<FreeSpace>>([ask = sources.space, place] { return ask(place); },
+                                     [this, id, place](const std::optional<std::optional<FreeSpace>>& free) {
                                          space_told(id, place, free.value_or(std::nullopt));
                                      });
 }
@@ -706,7 +725,7 @@ void DrivesPrivate::go_on_without_answers(const QString& id) {
     }
 }
 
-void DrivesPrivate::space_told(const QString& id, const QString& mount_point, std::optional<qint64> free) {
+void DrivesPrivate::space_told(const QString& id, const QString& mount_point, std::optional<FreeSpace> free) {
     {
         Space& space = spaces[id];
         space.asking = false;
@@ -1259,22 +1278,22 @@ void DrivesPrivate::make_partition(const FoundDrive& found, const Preparation& p
                  QString(type_name(preparation.file_system)), file_system_options});
     send(call, [this, id = found.drive.id](const QDBusMessage& answer) {
         if (answer.type() != QDBusMessage::ErrorMessage) {
-            finish_prepare(id);
+            finish_changed(id, &Drives::prepare_failed, &Drives::prepared);
             return;
         }
         fail_after_read(id, &Drives::prepare_failed, meaning_after_loss(QDBusError(answer)));
     });
 }
 
-void DrivesPrivate::finish_prepare(const QString& id) {
-    // UDisks has made the file system: prepared, also when no fresh list comes.
-    read([this, id](bool /*fresh*/) {
+void DrivesPrivate::finish_changed(const QString& id, FailSignal failed, DoneSignal done) {
+    // Done also when no fresh list comes, as UDisks has answered the change.
+    read([this, id, failed, done](bool /*fresh*/) {
         if (listed(id) == nullptr) {
-            fail(id, &Drives::prepare_failed, gone_or_no_service(id));
+            fail(id, failed, gone_or_no_service(id));
             return;
         }
         end_job(id);
-        emit owner->prepared(id);
+        emit (owner->*done)(id);
     });
 }
 
@@ -1288,33 +1307,21 @@ void DrivesPrivate::rename(const Drive& seen, const QString& label) {
 
 void DrivesPrivate::rename_found(const Drive& seen, const FoundDrive& found, const QString& label) {
     const QString id = found.drive.id;
-    // Not a drive that is warned of or locked, so a card that starts a computer is not renamed on its mounting alone.
-    const auto file_system = nameable_file_system(found.drive.file_system);
-    if (const auto error = objection(seen, found)) {
+    if (const auto error = rename_refusal(seen, found, label)) {
         fail(id, &Drives::rename_failed, *error);
-    } else if (seen.state != DriveState::usable || found.drive.state != DriveState::usable ||
-               found.files_path.isEmpty() || !file_system) {
-        fail(id, &Drives::rename_failed, DriveError::locked);
-    } else if (fitted_label(label, *file_system) != label) {
-        fail(id, &Drives::rename_failed, DriveError::bad_name);
-    } else {
-        leave_alone(id, [this, id, seen, label] {
-            release(id, &Drives::rename_failed,
-                    [this, seen, label](const FoundDrive& unmounted) { set_label(seen, unmounted, label); }, 0, true);
-        });
+        return;
     }
+    leave_alone(id, [this, id, seen, label] {
+        release(id, &Drives::rename_failed,
+                [this, seen, label](const FoundDrive& unmounted) { set_label(seen, unmounted, label); }, 0, true);
+    });
 }
 
 void DrivesPrivate::set_label(const Drive& seen, const FoundDrive& found, const QString& label) {
     const QString id = found.drive.id;
     // Again, right before: unmounting may have shown what mounting hid.
-    const auto file_system = nameable_file_system(found.drive.file_system);
-    if (const auto error = objection(seen, found)) {
+    if (const auto error = rename_refusal(seen, found, label)) {
         fail(id, &Drives::rename_failed, *error);
-        return;
-    }
-    if (found.drive.state != DriveState::usable || found.files_path.isEmpty() || !file_system) {
-        fail(id, &Drives::rename_failed, DriveError::locked);
         return;
     }
     erasing.insert(id);
@@ -1324,22 +1331,14 @@ void DrivesPrivate::set_label(const Drive& seen, const FoundDrive& found, const 
                  fail_after_read(id, &Drives::rename_failed, meaning_of(QDBusError(answer)));
                  return;
              }
-             // UDisks has set the name: renamed, also when no fresh list comes.
-             read([this, id](bool /*fresh*/) {
-                 if (listed(id) == nullptr) {
-                     fail(id, &Drives::rename_failed, gone_or_no_service(id));
-                     return;
-                 }
-                 end_job(id);
-                 emit owner->renamed(id);
-             });
+             finish_changed(id, &Drives::rename_failed, &Drives::renamed);
          });
 }
 
 Drives::Drives(QObject* parent) : Drives(DriveSources{}, parent) {}
 
 Drives::Drives(DriveSources sources, QObject* parent)
-    : QObject(parent), d(std::make_unique<DrivesPrivate>(std::move(sources), this)) {}
+    : DriveSource(parent), d(std::make_unique<DrivesPrivate>(std::move(sources), this)) {}
 
 Drives::~Drives() = default;
 

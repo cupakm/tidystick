@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include <QLocale>
 #include <QString>
 #include <QUrl>
 
@@ -19,10 +18,9 @@ namespace tidystick::manual {
 // The website; the program only hands its addresses to the browser.
 inline constexpr const char* website_url = "https://tidystick.marekcupak.com";
 
-// "sk" for Slovak, "de" for German, otherwise "en", the language every page has.
-[[nodiscard]] QString language_for(const QLocale& locale);
-// The manual page in the locale's language: /manual/ for English, /<language>/manual/ for the others.
-[[nodiscard]] QUrl url_for(const QLocale& locale);
+// The manual page in a language of the program's texts, by its code: /manual/ for English, /<language>/manual/ for the
+// others.
+[[nodiscard]] QUrl url_for(const QString& language);
 
 // What opens an address: the desktop's browser; a test sets its own.
 using Opener = std::function<bool(const QUrl&)>;

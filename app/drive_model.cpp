@@ -10,7 +10,6 @@
 #include <QDataStream>
 #include <QDateTime>
 #include <QFile>
-#include <QFileInfo>
 #include <QFont>
 #include <QIODevice>
 #include <QLocale>
@@ -108,7 +107,8 @@ void DriveModel::set_arrangement(Arrangement arrangement) {
     emit arrangement_changed();
 }
 
-void DriveModel::set_tags(int entry, const std::optional<AudioTags>& tags) {
+bool DriveModel::set_tags(int entry, const std::optional<AudioTags>& tags) {
+    const bool was_converted = m_arrangement.conversion(entry).has_value();
     m_arrangement.set_tags(entry, tags);
     // The entry may have left the list while its tags were being read.
     const int parent = m_arrangement.entry(entry).parent;
@@ -118,6 +118,24 @@ void DriveModel::set_tags(int entry, const std::optional<AudioTags>& tags) {
         for (int at = m_arrangement.conversion(entry) ? entry : top_entry; at != top_entry;
              at = m_arrangement.entry(at).parent) {
             emit dataChanged(index_of(at, size_column), index_of(at, size_column));
+        }
+    }
+    return was_converted && !m_arrangement.conversion(entry);
+}
+
+void DriveModel::update_marks() {
+    m_arrangement.update_marks();
+    show_marks();
+    emit arrangement_changed();
+}
+
+void DriveModel::show_marks() {
+    for (const int folder : m_arrangement.shown_entries()) {
+        const int rows = rowCount(index_of(folder));
+        if (rows > 0) {
+            for (const int column : {mark_column, size_column}) {
+                emit dataChanged(index(0, column, index_of(folder)), index(rows - 1, column, index_of(folder)));
+            }
         }
     }
 }
@@ -228,8 +246,7 @@ bool DriveModel::can_shift(const std::vector<int>& entries, int by) const {
     const int folder = m_arrangement.entry(entries.front()).parent;
     std::vector<int> rows;
     for (const int entry : entries) {
-        if (m_arrangement.entry(entry).parent != folder || m_arrangement.is_trash(entry) ||
-            m_arrangement.is_deleted(entry)) {
+        if (m_arrangement.entry(entry).parent != folder || !m_arrangement.can_move_or_rename(entry)) {
             return false;
         }
         rows.push_back(m_rows.at(static_cast<std::size_t>(entry)));
@@ -272,14 +289,7 @@ void DriveModel::show(const Arrangement::Change& change, bool forward) {
     // A name or a deletion changes how the whole row looks, a move only its mark and its folders' sizes: the full range
     // goes to the rows an entry change touched alone, the rest get the mark and size columns only, so an editor open on
     // another row keeps its text.
-    for (const int folder : m_arrangement.shown_entries()) {
-        const int rows = rowCount(index_of(folder));
-        if (rows > 0) {
-            for (const int column : {mark_column, size_column}) {
-                emit dataChanged(index(0, column, index_of(folder)), index(rows - 1, column, index_of(folder)));
-            }
-        }
-    }
+    show_marks();
     // The row that shows an entry's change: its own when it is shown, else its nearest shown ancestor's, as what is
     // in the trash is shown on the trash's row ("Trash (N)" and the "Emptied" mark). A row is hidden when a folder
     // above it is the trash, however deep.
@@ -501,10 +511,10 @@ QIcon DriveModel::icon(int entry, int column) const {
     const QString name = m_arrangement.name(entry);
     // Keyed by the ending, so that a file named "mp3" does not give every ".mp3" file its icon; a name without an
     // ending shares the one fallback, cached under the empty ending.
-    const QString suffix = QFileInfo(name).suffix().toLower();
-    QIcon& icon = m_file_icons[suffix];
+    const QString ending = ending_of(name).toLower();
+    QIcon& icon = m_file_icons[ending];
     if (icon.isNull()) {
-        const QMimeType type = suffix.isEmpty()
+        const QMimeType type = ending.isEmpty()
                                    ? QMimeDatabase().mimeTypeForName(QStringLiteral("application/octet-stream"))
                                    : QMimeDatabase().mimeTypeForFile(name, QMimeDatabase::MatchExtension);
         icon = QIcon::fromTheme(type.iconName());
@@ -595,13 +605,12 @@ Qt::ItemFlags DriveModel::flags(const QModelIndex& index) const {
         return m_editable && !m_arrangement.plan().empty() ? Qt::ItemIsDropEnabled : Qt::NoItemFlags;
     }
     Qt::ItemFlags flags = Qt::ItemIsEnabled | Qt::ItemIsSelectable;
-    const bool folder = m_arrangement.entry(entry).folder;
-    if (m_editable && !m_arrangement.is_trash(entry) && !m_arrangement.is_deleted(entry)) {
+    if (m_editable && m_arrangement.can_move_or_rename(entry)) {
         flags |= Qt::ItemIsDragEnabled;
-        flags.setFlag(Qt::ItemIsDropEnabled, folder);
         flags.setFlag(Qt::ItemIsEditable, index.column() == name_column);
     }
-    flags.setFlag(Qt::ItemNeverHasChildren, !folder);
+    flags.setFlag(Qt::ItemIsDropEnabled, m_editable && m_arrangement.takes_entries(entry));
+    flags.setFlag(Qt::ItemNeverHasChildren, !m_arrangement.entry(entry).folder);
     return flags;
 }
 
@@ -679,7 +688,7 @@ bool DriveModel::canDropMimeData(const QMimeData* data, Qt::DropAction /*action*
         return false;
     }
     const int folder = drop_place(row, parent).first;
-    if (m_arrangement.is_trash(folder) || m_arrangement.is_deleted(folder) || m_arrangement.is_other_drive(folder)) {
+    if (!m_arrangement.takes_entries(folder)) {
         return false;
     }
     if (data->hasFormat(entries_type())) {

@@ -28,6 +28,8 @@ public:
     Reading(const fs::path& root, const std::stop_token& stop, bool skip_unreadable)
         : m_stop(stop), m_skip_unreadable(skip_unreadable), m_rescue_folders(whole_rescue_folders(root)) {
         m_contents.device = device_of(root);
+        m_contents.top_slots = fixed_slots_of(root);
+        m_contents.clusters_not_found = clusters_not_found(root);
         m_contents.entries.push_back({.folder = true});
         m_folders.push_back(root);
         for (std::size_t entry = 0; entry < m_contents.entries.size(); ++entry) {
@@ -67,7 +69,7 @@ private:
             if (only_rescued && is_folder_mark(place)) {
                 continue;
             }
-            const QString key = name_key(QFile::decodeName(name.c_str()));
+            const QString key = name_key(name);
             keys.insert(key);
             const auto kept = rescued.find(key);
             if (kept != rescued.end() && gives_way_to(place, kept->second.place)) {
@@ -104,7 +106,7 @@ private:
             }
             for (const std::string& name : names_in(inner)) {
                 if (!is_folder_mark(inner / name)) {
-                    found.emplace(name_key(QFile::decodeName(name.c_str())), Rescued{.name = name, .place = inner / name});
+                    found.emplace(name_key(name), Rescued{.name = name, .place = inner / name});
                 }
             }
         }
@@ -112,9 +114,7 @@ private:
     }
 
     void add(int parent, const std::string& name, const fs::path& path) {
-        if (m_stop.stop_requested()) {
-            throw Refusal({ErrorKind::cancelled});
-        }
+        stop_if_asked(m_stop);
         struct stat status{};
         if (lstat(path.c_str(), &status) != 0) {
             const std::error_code error(errno, std::generic_category());
@@ -184,10 +184,38 @@ DriveContents read_contents(const fs::path& root, const std::stop_token& stop, b
     return Reading(root, stop, skip_unreadable).take();
 }
 
-std::expected<DriveContents, Error> read_drive(const fs::path& root, const std::stop_token& stop) {
+Leftovers leftovers_on(const fs::path& root, const DriveContents& contents) {
+    if (!contents.unfinished) {
+        return {};
+    }
+    Leftovers leftovers{.file_sizes = sizes_of_worthless_copies(root)};
+    for (std::size_t at = 0; at < contents.entries.size(); ++at) {
+        const DriveEntry& listed = contents.entries[at];
+        const int entry = static_cast<int>(at);
+        if (listed.folder) {
+            if (!listed.other_drive && has_work_folder(root / readable_path_of(contents, entry))) {
+                leftovers.with_work_folder.insert(entry);
+                leftovers.out_of_order.insert(entry);
+            }
+        } else if (is_rescued(contents, entry)) {
+            const fs::path place = root / place_of_rescued(contents, entry);
+            const bool goes = gives_way_to(place, root / readable_path_of(contents, entry));
+            leftovers.rescued.emplace(entry, goes ? fs::file_size(place) : 0);
+            leftovers.out_of_order.insert(listed.parent);
+        }
+    }
+    if (is_unfinished_copy(root / unfinished_copy)) {
+        leftovers.unfinished_copy = {.size = fs::file_size(root / unfinished_copy)};
+    }
+    return leftovers;
+}
+
+std::expected<DriveReading, Error> read_drive(const fs::path& root, const std::stop_token& stop) {
     try {
         const fs::path real = checked_folder(root);
-        return read_contents(real, stop);
+        DriveContents contents = read_contents(real, stop);
+        Leftovers leftovers = leftovers_on(real, contents);
+        return DriveReading{.contents = std::move(contents), .leftovers = std::move(leftovers)};
     } catch (const std::exception&) {
         return std::unexpected(error_of_current_exception());
     }
@@ -205,6 +233,16 @@ bool is_rescued(const DriveContents& contents, int entry) {
     const fs::path path = readable_path_of(contents, entry).lexically_normal();
     return !path.empty() && std::ranges::contains(rescue_folders, *path.begin()) &&
            *path.begin() != *path_of(contents, entry).begin();
+}
+
+fs::path place_of_rescued(const DriveContents& contents, int entry) {
+    const auto listed = [&contents](int at) -> const DriveEntry& { return contents.entries.at(static_cast<std::size_t>(at)); };
+    fs::path inner = listed(entry).name;
+    int folder = listed(entry).parent;
+    for (; folder != top_entry && is_rescued(contents, folder); folder = listed(folder).parent) {
+        inner = fs::path(listed(folder).name) / inner;
+    }
+    return readable_path_of(contents, folder) / inner;
 }
 
 } // namespace tidystick

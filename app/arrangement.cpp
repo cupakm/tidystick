@@ -30,6 +30,11 @@ QString decoded(const std::string& name) {
     return QFile::decodeName(name.c_str());
 }
 
+// Also where the mark counts as none.
+std::optional<AudioFormat> marked_format(const PlannedEntry& planned) {
+    return planned.conversion ? std::optional(planned.conversion->target) : std::nullopt;
+}
+
 } // namespace
 
 Arrangement::Arrangement(DriveContents contents) : m_seen(std::move(contents)) {
@@ -61,25 +66,31 @@ void Arrangement::set_tags(int number, const std::optional<AudioTags>& tags) {
 }
 
 std::optional<AudioFormat> Arrangement::conversion(int number) const {
-    const std::optional<Conversion>& converted = entry(number).conversion;
-    return converted ? std::optional(converted->target) : std::nullopt;
+    // Not tags(), which hides them for a name that is no audio file's.
+    const std::optional<AudioTags>& read = details(number).tags;
+    const std::optional<AudioFormat> target = marked_format(entry(number));
+    return target && read && is_converted_already(*read, *target) ? std::nullopt : target;
 }
 
-QString Arrangement::original_ending(int number) const {
+QString Arrangement::original_name(int number) const {
     const PlannedEntry& planned = entry(number);
-    const QString original = planned.on_drive != no_entry ? decoded(seen_entry(planned.on_drive).name)
-                                                          : decoded(planned.source.filename().string());
-    const qsizetype dot = original.lastIndexOf(u'.');
-    return dot > 0 ? original.sliced(dot) : QString();
+    return planned.on_drive != no_entry ? decoded(seen_entry(planned.on_drive).name)
+                                        : decoded(planned.source.filename().string());
 }
 
 AudioFormat Arrangement::source_format(int number) const {
-    // Not tags(), which hides them for a name that is no audio file's.
     const std::optional<AudioTags>& read = details(number).tags;
     if (read && read->format != AudioFormat::unknown) {
         return read->format;
     }
-    return format_of_ending(original_ending(number));
+    return format_of_ending(original_name(number));
+}
+
+bool Arrangement::is_in_format(int number, AudioFormat target) const {
+    // Without what was read the ending tells the kind of file too: an .aac is a bare stream.
+    AudioTags about = details(number).tags.value_or(AudioTags{});
+    about.format = source_format(number);
+    return is_converted_already(about, target);
 }
 
 bool Arrangement::loses_more(int number) const {
@@ -94,27 +105,23 @@ std::filesystem::path Arrangement::readable_path(int number, const std::filesyst
 
 bool Arrangement::is_trash(int number) const {
     const PlannedEntry& planned = entry(number);
-    return planned.folder && planned.parent == top_entry && is_trash_name(name(number));
+    return planned.parent == top_entry && tidystick::is_trash(name(number), {.folder = planned.folder});
 }
 
 std::uintmax_t Arrangement::size_to_come(int number, const ConversionSettings& settings) const {
     const Details& about = details(number);
     const auto target = conversion(number);
-    return target ? estimated_size(settings.conversion_to(*target), about.tags.value_or(AudioTags{}), about.size) : about.size;
+    return target ? likely_size(settings.conversion_to(*target), about.tags.value_or(AudioTags{}), about.size) : about.size;
 }
 
 std::uintmax_t Arrangement::bytes_under(int number, bool on_drive_now, const ConversionSettings& settings) const {
     std::uintmax_t bytes = 0;
-    std::vector<int> waiting{number};
-    while (!waiting.empty()) {
-        const int next = waiting.back();
-        waiting.pop_back();
+    for (const int next : entries_under(number)) {
         if (on_drive_now) {
             bytes += entry(next).on_drive != no_entry ? details(next).size : 0;
         } else if (!is_deleted(next)) {
             bytes += size_to_come(next, settings);
         }
-        std::ranges::copy(children(next), std::back_inserter(waiting));
     }
     return bytes;
 }
@@ -138,14 +145,7 @@ bool Arrangement::has_ancestor_in(int number, const std::set<int>& entries) cons
 }
 
 std::vector<int> Arrangement::all_entries() const {
-    std::vector<int> all;
-    if (!m_plan.empty()) {
-        all.push_back(top_entry);
-    }
-    for (std::size_t next = 0; next < all.size(); ++next) {
-        std::ranges::copy(children(all[next]), std::back_inserter(all));
-    }
-    return all;
+    return hung_entries(m_plan);
 }
 
 std::vector<int> Arrangement::shown_entries() const {
@@ -167,7 +167,7 @@ bool Arrangement::has_audio() const {
 
 bool Arrangement::was_top_folder(const QString& name) const {
     return std::ranges::any_of(m_seen.entries, [&name](const DriveEntry& seen) {
-        return seen.folder && seen.parent == top_entry && name_key(decoded(seen.name)) == name_key(name);
+        return seen.folder && seen.parent == top_entry && name_key(seen.name) == name_key(name);
     });
 }
 
@@ -175,7 +175,7 @@ bool Arrangement::differs_from_drive() const {
     return std::ranges::any_of(all_entries(), [this](int number) {
         const PlannedEntry& planned = entry(number);
         if (planned.on_drive == no_entry || seen_entry(planned.on_drive).name != planned.name || planned.deleted ||
-            planned.conversion) {
+            conversion(number)) {
             return true;
         }
         std::vector<int> on_drive;
@@ -187,9 +187,10 @@ bool Arrangement::differs_from_drive() const {
 
 DrivePlan Arrangement::write_plan(const ConversionSettings& settings) const {
     DrivePlan plan = m_plan;
-    for (PlannedEntry& planned : plan) {
+    for (std::size_t number = 0; number < plan.size(); ++number) {
+        PlannedEntry& planned = plan[number];
         std::erase_if(planned.children, [this](int child) { return is_deleted(child); });
-        if (planned.deleted) {
+        if (planned.deleted || !conversion(static_cast<int>(number))) {
             planned.conversion.reset();
         }
     }
@@ -228,6 +229,16 @@ std::map<AudioFormat, int> Arrangement::conversions() const {
     return counts;
 }
 
+std::map<AudioFormat, int> Arrangement::converted_already() const {
+    std::map<AudioFormat, int> counts;
+    for (const int number : all_entries()) {
+        if (const auto marked = marked_format(entry(number)); marked && !conversion(number) && !is_deleted(number)) {
+            ++counts[*marked];
+        }
+    }
+    return counts;
+}
+
 bool Arrangement::has_lossy_conversions() const {
     return std::ranges::any_of(all_entries(), [this](int number) { return !is_deleted(number) && loses_more(number); });
 }
@@ -240,31 +251,17 @@ std::vector<int> Arrangement::replaced_by_conversions() const {
     return replaced;
 }
 
-std::uintmax_t Arrangement::bytes_to_delete() const {
-    std::uintmax_t bytes = 0;
-    for (const int number : all_entries()) {
-        if (entry(number).on_drive != no_entry && (is_deleted(number) || conversion(number))) {
-            bytes += details(number).size;
+PlanRoom Arrangement::room(const ConversionSettings& settings, const Leftovers& leftovers, std::uintmax_t cluster_bytes) const {
+    const DrivePlan plan = write_plan(settings);
+    std::vector<std::uintmax_t> sizes;
+    for (const int number : hung_entries(plan)) {
+        const PlannedEntry& planned = plan.at(index_of(number));
+        if (!planned.folder && planned.on_drive == no_entry) {
+            // The converted copy of a song of the drive is an entry of that plan alone.
+            sizes.push_back(size_to_come(planned.replaces == no_entry ? number : planned.replaces, settings));
         }
     }
-    return bytes;
-}
-
-std::uintmax_t Arrangement::bytes_to_delete_first() const {
-    // The names that new entries and converted copies come to, in the folders of the drive.
-    std::set<std::pair<int, QString>> coming;
-    for (const int number : all_entries()) {
-        if ((entry(number).on_drive == no_entry || conversion(number)) && !is_deleted(number)) {
-            coming.emplace(entry(number).parent, name_key(name(number)));
-        }
-    }
-    std::uintmax_t bytes = 0;
-    for (const int number : all_entries()) {
-        if (is_deleted(number) && entry(number).on_drive != no_entry && !is_replaced(number, coming)) {
-            bytes += details(number).size;
-        }
-    }
-    return bytes;
+    return room_of(m_seen, plan, sorted_deletions(m_seen, plan), sizes, leftovers, cluster_bytes);
 }
 
 // A folder of the drive that is deleted holds it, as a new folder that is deleted does not make it go with it.
@@ -273,31 +270,6 @@ bool Arrangement::is_below_deleted_of_drive(int number) const {
         if (is_deleted(at) && entry(at).on_drive != no_entry) {
             return true;
         }
-    }
-    return false;
-}
-
-// The name the drive can hold for the incoming entry, before a clash with another one is solved.
-QString Arrangement::name_to_come(const IncomingEntry& incoming, int parent) const {
-    QString name = name_for_drive(incoming.name, place_in(parent, incoming.folder));
-    // A folder at the top that is named so would be taken for the drive's trash.
-    if (parent == top_entry && incoming.folder && is_trash_name(name)) {
-        name += u'_';
-    }
-    return name;
-}
-
-// Goes only when a new entry of its name, or of its folder's, is in place: the write needs room for both until then.
-// As the write sees it: by the name and folder the entry has on the drive, not those it is wished to get.
-bool Arrangement::is_replaced(int number, const std::set<std::pair<int, QString>>& coming) const {
-    for (int at = number; at != no_entry && entry(at).on_drive != no_entry && is_deleted(at);) {
-        const DriveEntry& listed = seen_entry(entry(at).on_drive);
-        // An entry of the drive has its index in seen() for its number (asserted in entry()), so the seen
-        // index of its parent is that parent's plan number here too.
-        if (listed.parent != no_entry && !is_deleted(listed.parent)) {
-            return coming.contains({listed.parent, name_key(decoded(listed.name))});
-        }
-        at = listed.parent;
     }
     return false;
 }
@@ -318,6 +290,16 @@ std::vector<int> Arrangement::deletions() const {
     return roots;
 }
 
+Arrangement::DeletedCounts Arrangement::deleted_counts() const {
+    DeletedCounts counts;
+    for (const int number : all_entries()) {
+        if (is_deleted(number) && entry(number).on_drive != no_entry) {
+            ++(entry(number).folder ? counts.folders : counts.files);
+        }
+    }
+    return counts;
+}
+
 bool Arrangement::has_deletions() const {
     return std::ranges::any_of(all_entries(), [this](int number) {
         return is_deleted(number) && entry(number).on_drive != no_entry;
@@ -332,16 +314,6 @@ std::uintmax_t Arrangement::trash_bytes() const {
     std::uintmax_t bytes = 0;
     for (const int number : m_plan.empty() ? std::vector<int>() : children(top_entry)) {
         bytes += is_trash(number) ? bytes_in(number) : 0;
-    }
-    return bytes;
-}
-
-std::uintmax_t Arrangement::bytes_to_copy(const ConversionSettings& settings) const {
-    std::uintmax_t bytes = 0;
-    for (const int number : all_entries()) {
-        if (!is_deleted(number) && (conversion(number) || entry(number).on_drive == no_entry)) {
-            bytes += size_to_come(number, settings);
-        }
     }
     return bytes;
 }
@@ -362,16 +334,8 @@ std::map<QString, int>& Arrangement::known_names(std::map<int, std::map<QString,
     return found != known.end() ? found->second : known.emplace(folder, by_key(folder)).first->second;
 }
 
-Place Arrangement::place_in(int folder, bool is_folder) const {
-    QStringList path;
-    for (int at = folder; at != top_entry; at = entry(at).parent) {
-        path.prepend(name(at));
-    }
-    return {.path = path, .folder = is_folder};
-}
-
 bool Arrangement::makes_boot_file(int number, int folder, const QString& as_name) const {
-    std::vector<std::pair<int, QStringList>> waiting{{number, place_in(folder, true).path}};
+    std::vector<std::pair<int, QStringList>> waiting{{number, place_in(m_plan, folder, true).path}};
     while (!waiting.empty()) {
         const auto [next, path] = std::move(waiting.back());
         waiting.pop_back();
@@ -388,7 +352,7 @@ bool Arrangement::makes_boot_file(int number, int folder, const QString& as_name
 
 Arrangement::Move Arrangement::move(const std::vector<int>& entries, int folder, int row) const {
     Move result;
-    if (is_deleted(folder) || is_other_drive(folder) || is_trash(folder)) {
+    if (!takes_entries(folder)) {
         return result;
     }
     std::map<QString, int> taken = by_key(folder);
@@ -397,20 +361,18 @@ Arrangement::Move Arrangement::move(const std::vector<int>& entries, int folder,
     std::map<int, std::vector<int>> after;
     std::vector<int> arriving;
     for (const int number : entries) {
-        if (number == top_entry || has_ancestor_in(number, chosen) || is_within(folder, number) || is_trash(number) ||
-            is_deleted(number)) {
+        if (!can_move_or_rename(number) || has_ancestor_in(number, chosen) || is_within(folder, number)) {
             continue;
         }
         const int parent = entry(number).parent;
-        if (parent != folder && makes_boot_file(number, folder)) {
-            result.boot_files.append(name(number));
-            continue;
-        }
-        const bool passes_for_trash = folder == top_entry && entry(number).folder && is_trash_name(name(number));
-        if (parent != folder && (fault_in(name(number), place_in(folder, entry(number).folder)) != NameFault::none ||
-                                 passes_for_trash || !taken.emplace(name_key(name(number)), number).second)) {
-            result.name_taken.append(name(number));
-            continue;
+        if (parent != folder) {
+            const auto is_taken = [&taken](const QString& key) { return taken.contains(key); };
+            if (name_problem_in(number, folder, name(number), is_taken) != NameProblem::none) {
+                // What would start a computer is told as that, also where its name is taken or kept.
+                (makes_boot_file(number, folder) ? result.boot_files : result.name_taken).append(name(number));
+                continue;
+            }
+            taken.emplace(name_key(name(number)), number);
         }
         arriving.push_back(number);
         moving.insert(number);
@@ -463,7 +425,7 @@ void Arrangement::sort_children(std::vector<int>& list, SortKey key) const {
 Arrangement::Change Arrangement::sort(int folder, SortKey key) const {
     Change change;
     for (const int number : shown_entries()) {
-        if (entry(number).folder && !is_trash(number) && !is_deleted(number) && is_within(number, folder)) {
+        if (can_sort(number) && is_within(number, folder)) {
             std::vector<int> sorted = children(number);
             sort_children(sorted, key);
             if (sorted != children(number)) {
@@ -474,55 +436,32 @@ Arrangement::Change Arrangement::sort(int folder, SortKey key) const {
     return change;
 }
 
-Arrangement::Change Arrangement::take_out(const std::vector<int>& entries) const {
-    const std::set<int> chosen(entries.begin(), entries.end());
-    std::map<int, std::vector<int>> after;
-    for (const int number : entries) {
-        if (has_ancestor_in(number, chosen)) {
-            continue;
-        }
-        std::vector<int> inside{number};
-        for (std::size_t next = 0; next < inside.size(); ++next) {
-            if (entry(inside[next]).on_drive != no_entry) {
-                return {};
-            }
-            std::ranges::copy(children(inside[next]), std::back_inserter(inside));
-        }
-        const int parent = entry(number).parent;
-        std::erase(after.try_emplace(parent, children(parent)).first->second, number);
-    }
-    Change change;
-    for (auto& [parent, list] : after) {
-        change.folders.push_back({parent, children(parent), std::move(list)});
-    }
-    return change;
-}
-
 bool Arrangement::holds_entry_of_drive(int number) const {
-    std::vector<int> inside{number};
-    for (std::size_t next = 0; next < inside.size(); ++next) {
-        if (entry(inside[next]).on_drive != no_entry) {
-            return true;
-        }
-        std::ranges::copy(children(inside[next]), std::back_inserter(inside));
-    }
-    return false;
+    return std::ranges::any_of(entries_under(number), [this](int under) { return entry(under).on_drive != no_entry; });
 }
 
 bool Arrangement::holds_other_drive(int number) const {
-    std::vector<int> inside{number};
-    for (std::size_t next = 0; next < inside.size(); ++next) {
-        const int on_drive = entry(inside[next]).on_drive;
-        if (on_drive != no_entry && seen_entry(on_drive).other_drive) {
-            return true;
-        }
-        std::ranges::copy(children(inside[next]), std::back_inserter(inside));
-    }
-    return false;
+    return std::ranges::any_of(entries_under(number), [this](int under) { return is_other_drive(under); });
+}
+
+bool Arrangement::are_new(const std::vector<int>& entries) const {
+    return std::ranges::none_of(entries, [this](int number) { return holds_entry_of_drive(number); });
 }
 
 bool Arrangement::is_other_drive(int number) const {
     return number != top_entry && entry(number).on_drive != no_entry && seen_entry(entry(number).on_drive).other_drive;
+}
+
+bool Arrangement::takes_entries(int number) const {
+    return entry(number).folder && !is_trash(number) && !is_deleted(number) && !is_other_drive(number);
+}
+
+bool Arrangement::can_move_or_rename(int number) const {
+    return number != top_entry && !is_trash(number) && !is_deleted(number);
+}
+
+bool Arrangement::can_sort(int number) const {
+    return entry(number).folder && !is_trash(number) && !is_deleted(number);
 }
 
 Arrangement::Change Arrangement::delete_entries(const std::vector<int>& entries) const {
@@ -539,32 +478,22 @@ Arrangement::Change Arrangement::delete_entries(const std::vector<int>& entries)
             change.entries.push_back(std::move(deletion));
         }
     };
-    const auto mark_all = [this, &mark_deleted](int number) {
-        std::vector<int> inside{number};
-        for (std::size_t next = 0; next < inside.size(); ++next) {
-            mark_deleted(inside[next]);
-            std::ranges::copy(children(inside[next]), std::back_inserter(inside));
-        }
-    };
     for (const int number : entries) {
         if (number == top_entry || stays(number) || has_ancestor_in(number, chosen) || is_deleted(number)) {
             continue;
         }
         if (is_trash(number)) {
             // Emptied, not deleted: what holds another drive stays, the rest of what is in it goes.
-            std::vector<int> inside(children(number).begin(), children(number).end());
-            for (std::size_t next = 0; next < inside.size(); ++next) {
-                if (holds_other_drive(inside[next])) {
-                    std::ranges::copy(children(inside[next]), std::back_inserter(inside));
-                } else {
-                    mark_all(inside[next]);
+            for (const int inside : entries_under(number)) {
+                if (inside != number && !holds_other_drive(inside)) {
+                    mark_deleted(inside);
                 }
             }
         } else if (!holds_entry_of_drive(number) && !is_deleted(entry(number).parent)) {
             const int parent = entry(number).parent;
             std::erase(after.try_emplace(parent, children(parent)).first->second, number);
         } else {
-            mark_all(number);
+            std::ranges::for_each(entries_under(number), mark_deleted);
         }
     }
     for (auto& [parent, list] : after) {
@@ -579,9 +508,9 @@ Arrangement::Change Arrangement::empty_trash() const {
     return delete_entries(trashes);
 }
 
-NameProblem Arrangement::own_name_problem(int number, const QString& name) const {
-    const PlannedEntry& planned = entry(number);
-    switch (fault_in(name, place_in(planned.parent, planned.folder))) {
+NameProblem Arrangement::name_problem_in(int number, int folder, const QString& name,
+                                         const std::function<bool(const QString&)>& is_taken) const {
+    switch (fault_in(name, place_in(m_plan, folder, entry(number).folder))) {
     case NameFault::none:
         break;
     case NameFault::empty:
@@ -595,32 +524,24 @@ NameProblem Arrangement::own_name_problem(int number, const QString& name) const
     case NameFault::reserved:
         return NameProblem::reserved;
     }
-    // Such a folder would be taken for a trash, and its files for deleted ones.
-    if (planned.parent == top_entry && planned.folder && is_trash_name(name)) {
-        return NameProblem::reserved;
+    if (is_taken(name_key(name))) {
+        return NameProblem::taken;
     }
-    return NameProblem::none;
+    return makes_boot_file(number, folder, name) ? NameProblem::boot_file : NameProblem::none;
 }
 
 NameProblem Arrangement::name_problem(int number, const QString& name) const {
-    const PlannedEntry& planned = entry(number);
-    if (const NameProblem problem = own_name_problem(number, name); problem != NameProblem::none) {
-        return problem;
-    }
-    const QString key = name_key(name);
-    const bool taken = std::ranges::any_of(children(planned.parent), [&](int other) {
-        return other != number && !is_deleted(other) && name_key(this->name(other)) == key;
+    const int folder = entry(number).parent;
+    return name_problem_in(number, folder, name, [this, number, folder](const QString& key) {
+        return std::ranges::any_of(children(folder), [&](int other) {
+            return other != number && !is_deleted(other) && name_key(this->name(other)) == key;
+        });
     });
-    if (taken) {
-        return NameProblem::taken;
-    }
-    // The name it would get, without copying the list for it.
-    return makes_boot_file(number, planned.parent, name) ? NameProblem::boot_file : NameProblem::none;
 }
 
 Arrangement::Change Arrangement::rename(int number, const QString& name) const {
     const std::string encoded = QFile::encodeName(name).toStdString();
-    if (number == top_entry || is_trash(number) || is_deleted(number) || encoded == entry(number).name ||
+    if (!can_move_or_rename(number) || encoded == entry(number).name ||
         name_problem(number, name) != NameProblem::none) {
         return {};
     }
@@ -643,8 +564,8 @@ Arrangement::EntryChange Arrangement::unchanged(int number) const {
             .deleted_after = planned.deleted,
             .numbered_before = numbered,
             .numbered_after = numbered,
-            .converted_before = conversion(number),
-            .converted_after = conversion(number)};
+            .converted_before = marked_format(planned),
+            .converted_after = marked_format(planned)};
 }
 
 // ---- Conversions ----
@@ -686,20 +607,22 @@ Arrangement::Converted Arrangement::convert(const std::vector<int>& entries, Aud
             continue;
         }
         const std::optional<AudioFormat> now = conversion(file);
-        // Converted to its own format, a song is no longer converted.
-        const bool back = source_format(file) == target;
-        if ((back && !now) || now == target) {
+        // Converted to its own format, a song is no longer converted, whatever kind of file holds it.
+        const bool back = now && source_format(file) == target;
+        if (now == target || (!now && is_in_format(file, target))) {
             ++result.same_format;
             continue;
         }
         const QString current = name(file);
-        const qsizetype dot = current.lastIndexOf(u'.');
-        const QString wanted = (dot > 0 ? current.first(dot) : current) + (back ? original_ending(file) : conversion_ending(target));
+        const QString wanted = current.chopped(ending_of(current).size()) +
+                               (back ? ending_of(original_name(file)) : conversion_ending(target));
         const int parent = entry(file).parent;
         std::map<QString, int>& here = known_names(names, parent);
-        const auto other = here.find(name_key(wanted));
-        if ((other != here.end() && other->second != file) || own_name_problem(file, wanted) != NameProblem::none ||
-            makes_boot_file(file, parent, wanted)) {
+        const auto is_taken = [&here, file](const QString& key) {
+            const auto other = here.find(key);
+            return other != here.end() && other->second != file;
+        };
+        if (name_problem_in(file, parent, wanted, is_taken) != NameProblem::none) {
             result.refused.append(current);
             continue;
         }
@@ -820,7 +743,7 @@ std::set<int> Arrangement::own_numbers(const std::vector<int>& listed) const {
 std::vector<Arrangement::NumberWish> Arrangement::number_wishes(int folder, Numbering how) const {
     std::vector<NumberWish> wishes;
     for (const int number : shown_entries()) {
-        if (!entry(number).folder || is_trash(number) || is_deleted(number) || !is_within(number, folder)) {
+        if (!can_sort(number) || !is_within(number, folder)) {
             continue;
         }
         std::vector<int> listed;
@@ -883,14 +806,12 @@ Arrangement::Numbered Arrangement::number(int folder, Numbering how) const {
                 continue;
             }
             const int parent = entry(wish.entry).parent;
-            NameProblem problem = given.own_name_problem(wish.entry, given.name(wish.entry));
-            if (problem == NameProblem::none && !claimed.emplace(parent, name_key(given.name(wish.entry))).second) {
-                problem = NameProblem::taken;
-            }
-            if (problem == NameProblem::none && given.makes_boot_file(wish.entry, parent)) {
-                problem = NameProblem::boot_file;
-            }
-            if (problem != NameProblem::none) {
+            const QString wanted = given.name(wish.entry);
+            const NameProblem problem = given.name_problem_in(
+                wish.entry, parent, wanted, [&claimed, parent](const QString& key) { return claimed.contains({parent, key}); });
+            if (problem == NameProblem::none) {
+                claimed.emplace(parent, name_key(wanted));
+            } else {
                 refused.insert(wish.entry);
                 result.refused.emplace_back(name(wish.entry), problem);
                 again = true;
@@ -914,27 +835,9 @@ Arrangement::Numbered Arrangement::number(int folder, Numbering how) const {
 }
 
 int Arrangement::count_duplicates(const Incoming& incoming, int folder) const {
-    // Where each incoming folder would go: an entry here, or no_entry when it is new.
-    std::vector<int> targets(incoming.entries.size(), no_entry);
-    std::map<int, std::map<QString, int>> known;
-    int count = 0;
-    for (std::size_t at = 0; at < targets.size(); ++at) {
-        const IncomingEntry& arriving = incoming.entries[at];
-        const int parent = arriving.parent < 0 ? folder : targets[index_of(arriving.parent)];
-        if (parent == no_entry) {
-            continue;
-        }
-        const auto& names = known_names(known, parent);
-        const auto same = names.find(name_key(name_to_come(arriving, parent)));
-        // A folder another drive is mounted on is no merge target and no duplicate: the dropped entry comes under a
-        // free name, so it is not asked about.
-        const bool on_mounted = same != names.end() && is_other_drive(same->second);
-        const bool merged = same != names.end() && entry(same->second).folder && arriving.folder && !on_mounted;
-        targets[at] = merged ? same->second : no_entry;
-        // A folder over a file of its name, and a file over a folder, is no duplicate: it comes under a free name.
-        count += same != names.end() && !merged && !on_mounted && entry(same->second).folder == arriving.folder ? 1 : 0;
-    }
-    return count;
+    // Tried on a copy, so that the question counts what the answer then leaves out.
+    Arrangement trial = *this;
+    return trial.add_all(incoming, folder, -1, DuplicatePolicy::leave_out).left_out;
 }
 
 int Arrangement::add_entry(const IncomingEntry& incoming, const QString& name, int parent) {
@@ -950,9 +853,14 @@ int Arrangement::add_entry(const IncomingEntry& incoming, const QString& name, i
 }
 
 Arrangement::Change Arrangement::add(const Incoming& incoming, int folder, int row, DuplicatePolicy policy) {
+    return add_all(incoming, folder, row, policy).change;
+}
+
+Arrangement::Added Arrangement::add_all(const Incoming& incoming, int folder, int row, DuplicatePolicy policy) {
     constexpr int left_out = no_entry;
-    if (is_deleted(folder) || is_other_drive(folder) || is_trash(folder)) {
-        return {};
+    Added added;
+    if (!takes_entries(folder)) {
+        return added;
     }
     std::vector<int> targets(incoming.entries.size(), left_out);
     // New children of entries that hang on the list already, and the names in each folder something comes to.
@@ -965,7 +873,7 @@ Arrangement::Change Arrangement::add(const Incoming& incoming, int folder, int r
         if (parent == left_out) {
             continue;
         }
-        QString name = name_to_come(next, parent);
+        QString name = name_for_drive(next.name, place_in(m_plan, parent, next.folder));
         std::map<QString, int>& names = known_names(known, parent);
         if (const auto same = names.find(name_key(name)); same != names.end()) {
             // A folder another drive is mounted on is no merge target: the write refuses anything that comes into it,
@@ -980,6 +888,7 @@ Arrangement::Change Arrangement::add(const Incoming& incoming, int folder, int r
             const bool differs_in_kind = entry(same->second).folder != next.folder;
             if (!differs_in_kind && !on_mounted && policy == DuplicatePolicy::leave_out && same->second < first_new) {
                 // Two dropped files of one name are both wanted; only what is on the list already is left out.
+                ++added.left_out;
                 continue;
             }
             name = free_name(name, next.folder,
@@ -993,7 +902,6 @@ Arrangement::Change Arrangement::add(const Incoming& incoming, int folder, int r
             arriving[parent].push_back(targets[at]);
         }
     }
-    Change change;
     for (const auto& [parent, list] : arriving) {
         if (list.empty()) {
             continue;
@@ -1001,9 +909,9 @@ Arrangement::Change Arrangement::add(const Incoming& incoming, int folder, int r
         std::vector<int> after = children(parent);
         const std::size_t at = parent != folder || row < 0 ? after.size() : std::min(index_of(row), after.size());
         after.insert(after.begin() + static_cast<std::ptrdiff_t>(at), list.begin(), list.end());
-        change.folders.push_back({parent, children(parent), std::move(after)});
+        added.change.folders.push_back({parent, children(parent), std::move(after)});
     }
-    return change;
+    return added;
 }
 
 void Arrangement::set_children(int folder, std::vector<int> list) {
@@ -1077,7 +985,7 @@ void Arrangement::mark_children(int folder) {
         const bool renamed = planned.on_drive != no_entry && planned.name != seen_entry(planned.on_drive).name;
         if (planned.on_drive == no_entry) {
             details(number).mark = Mark::added;
-        } else if (planned.conversion) {
+        } else if (conversion(number)) {
             details(number).mark = Mark::converted;
         } else if (stays) {
             details(number).mark = renamed ? Mark::renamed : Mark::none;
@@ -1267,14 +1175,11 @@ private:
         return parent == no_entry ? no_entry : m_counterparts[index_of(parent)];
     }
 
-    // FAT counts time in steps of two seconds.
     static bool is_within_a_step(std::int64_t one, std::int64_t other) {
-        constexpr std::int64_t time_step = 2;
         return std::abs(one - other) <= time_step;
     }
 
-    // It does so from 1980 on (a day later, for any time zone), so an older time of the computer is another one there.
-    static constexpr std::int64_t first_time = 315'619'200;
+    // A time the drive cannot keep is another one there.
     static bool is_same_time(std::int64_t wanted, std::int64_t on_drive) {
         return is_within_a_step(wanted, on_drive) || wanted < first_time;
     }
@@ -1337,7 +1242,7 @@ private:
         for (std::size_t number = 1; number < m_result.m_seen.entries.size(); ++number) {
             const int fresh = static_cast<int>(number);
             if (has_waited(fresh) && !waited_before(fresh)) {
-                m_waiting.emplace(std::pair(m_result.seen_entry(fresh).parent, name_key(decoded(name_on_drive(m_result.seen_entry(fresh))))),
+                m_waiting.emplace(std::pair(m_result.seen_entry(fresh).parent, name_key(name_on_drive(m_result.seen_entry(fresh)))),
                                   fresh);
                 // Nothing of the list was seen there or is wanted there: the name it is listed under is not its own.
                 const bool one_lay_there = lay_there(fresh);
@@ -1613,7 +1518,7 @@ private:
             if (as_marked) {
                 m_carried.emplace(counterpart, wished.conversion->target);
             } else {
-                m_unconverted_names.emplace(counterpart, with_own_ending(number, m_result.entry(counterpart).name));
+                m_unconverted_names.emplace(counterpart, name_without_conversion(number, wished.conversion->target, m_result.entry(counterpart).name));
             }
         }
     }
@@ -1945,8 +1850,8 @@ private:
         }
     }
 
-    // A song of the drive that a write could not convert stands where its copy was to stand, under the name that was to
-    // have, with the song's own ending. After match_at_target(), as another file may be wanted under that name.
+    // A song of the drive that a write could not convert stands where its copy was to stand, under one of names_left_out().
+    // After match_at_target(), as another file may be wanted under that name.
     void match_left_out(int number) {
         const PlannedEntry& planned = m_old.entry(number);
         const int parent = wanted_parent(number);
@@ -1954,20 +1859,39 @@ private:
             m_counterparts[index_of(number)] != no_entry) {
             return;
         }
-        if (const int place = left_out_place(number); place != no_entry && is_match(number, place, true)) {
-            use(number, place);
+        const std::vector<int> places = left_out_places(number, planned.conversion->target);
+        const auto place = std::ranges::find_if(places, [&](int fresh) { return is_match(number, fresh, true); });
+        if (place != places.end()) {
+            use(number, *place);
         }
     }
 
-    [[nodiscard]] int left_out_place(int number) {
+    // What is there now under the names the write can have left a converted song of the drive, in their order: what made it
+    // take a later one may be gone since.
+    [[nodiscard]] std::vector<int> left_out_places(int number, AudioFormat converted_to) {
+        std::vector<int> places;
         const int parent = wanted_parent(number);
-        const std::string name = with_own_ending(number, m_old.seen_entry(m_old.entry(number).on_drive).name);
-        return parent == no_entry ? no_entry : named(parent, name_key(decoded(name)));
+        if (parent == no_entry) {
+            return places;
+        }
+        for (const QString& name : names_without_conversion(number, converted_to, m_old.seen_entry(m_old.entry(number).on_drive).name)) {
+            if (const int place = named(parent, name_key(name)); place != no_entry) {
+                places.push_back(place);
+            }
+        }
+        return places;
     }
 
-    // The name the list gave a converted song, with the ending of another name.
-    [[nodiscard]] std::string with_own_ending(int number, const std::string& own) const {
-        return std::filesystem::path(m_old.entry(number).name).stem().string() + std::filesystem::path(own).extension().string();
+    // Those of a song that the list has converted to that format, as the write would leave it with the ending of `own`.
+    [[nodiscard]] std::vector<QString> names_without_conversion(int number, AudioFormat converted_to, const std::string& own) const {
+        return names_left_out(m_old.entry(number).name, converted_to, own);
+    }
+
+    // The first of them that a drive can hold.
+    [[nodiscard]] std::string name_without_conversion(int number, AudioFormat converted_to, const std::string& own) const {
+        const std::vector<QString> names = names_without_conversion(number, converted_to, own);
+        const auto fitting = std::ranges::find_if(names, [](const QString& name) { return fault_in(name, {}) == NameFault::none; });
+        return QFile::encodeName(fitting == names.end() ? names.front() : *fitting).toStdString();
     }
 
     std::map<QString, int>& names_on_drive(int folder) {
@@ -2064,15 +1988,18 @@ private:
         if (counterpart == no_entry || is_wanted_new(counterpart)) {
             return true;
         }
-        const bool is_left_out = counterpart == left_out_place(number) && is_same_file(number, counterpart, false) &&
-                                 equal_files(m_old.m_seen, m_old_files, m_old.seen_entry(song.on_drive)).size() == 1;
-        return counterpart != seen_place(number) && !is_left_out;
+        if (counterpart == seen_place(number)) {
+            return false;
+        }
+        return !is_same_file(number, counterpart, false) ||
+               equal_files(m_old.m_seen, m_old_files, m_old.seen_entry(song.on_drive)).size() != 1 ||
+               !std::ranges::contains(left_out_places(number, song.conversion->target), counterpart);
     }
 
     // Whether the file may be the converted copy of a song that is gone, all there is of it: one that an earlier write made of
     // the same song, and that is marked for deletion, was as large and as old.
     [[nodiscard]] bool may_be_copy(int fresh) const {
-        const auto ending = [](const std::string& name) { return std::filesystem::path(name).extension(); };
+        const auto ending = [](const std::string& name) { return ending_of(decoded(name)); };
         return std::ranges::any_of(m_songs_gone, [&](int number) {
             return ending(m_old.entry(number).name) == ending(name_on_drive(m_result.seen_entry(fresh))) && is_same_file(number, fresh, true);
         });
@@ -2113,8 +2040,20 @@ private:
                !m_carried.contains(fresh);
     }
 
-    // Of an entry whose wanted name another one holds: it keeps its own name, or, when it has that already, its own
-    // place.
+    // By the drive's rules of a name: with its own one back, a folder could pass for a trash at the top, or for one of the
+    // write's. The folders the entries are to stand in may still lead round in a circle here.
+    [[nodiscard]] bool can_stand_where_wanted(int fresh, const QString& name) const {
+        Place place{.path = {}, .folder = m_result.entry(fresh).folder};
+        for (int at = m_parents[index_of(fresh)]; at != top_entry && place.path.size() < deepest_boot_file;
+             at = m_parents[index_of(at)]) {
+            const auto given = m_given.find(at);
+            place.path.prepend(given == m_given.end() ? m_result.name(at) : decoded(given->second));
+        }
+        return fault_in(name, place) == NameFault::none;
+    }
+
+    // Of an entry whose wanted name another one holds, or that cannot have it there: it keeps its own name, or, when it
+    // has that already, its own place.
     void take_back_wish(int fresh) {
         m_carried.erase(fresh);
         if (m_given.erase(fresh) == 0 && m_parents[index_of(fresh)] != m_result.seen_entry(fresh).parent) {
@@ -2147,7 +2086,8 @@ private:
             for (const int fresh : wishing) {
                 const auto given = m_given.find(fresh);
                 const QString name = given == m_given.end() ? m_result.name(fresh) : decoded(given->second);
-                if (!m_names_wanted[m_parents[index_of(fresh)]].insert(name_key(name)).second) {
+                if (!can_stand_where_wanted(fresh, name) ||
+                    !m_names_wanted[m_parents[index_of(fresh)]].insert(name_key(name)).second) {
                     take_back_wish(fresh);
                     settled = false;
                 }
@@ -2251,9 +2191,17 @@ private:
 };
 
 Arrangement Arrangement::rebased(const DriveContents& fresh, bool* carried_over, QStringList* dropped) const {
+    // The undo stack that needs the marks that count as none ends with this list: they are not carried over, as a song read
+    // anew would be converted by one.
+    Arrangement old = *this;
+    for (std::size_t number = 0; number < m_plan.size(); ++number) {
+        if (!conversion(static_cast<int>(number))) {
+            old.m_plan[number].conversion.reset();
+        }
+    }
     std::optional<Rebase> rebase;
     if (!m_plan.empty()) {
-        rebase.emplace(*this, fresh);
+        rebase.emplace(old, fresh);
     }
     std::optional<Arrangement> kept = rebase ? rebase->take() : Arrangement(fresh);
     if (carried_over != nullptr) {

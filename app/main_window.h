@@ -3,14 +3,15 @@
 #pragma once
 
 #include "background.h"
+#include "drive.h"
 #include "drive_model.h"
-#include "drive_source.h"
 #include "drive_view.h"
 #include "held_files.h"
 #include "info_dialog.h"
 #include "write_drive.h"
 
 #include <QMainWindow>
+#include <QMessageBox>
 #include <QSet>
 
 #include <array>
@@ -49,6 +50,8 @@ public:
 
     // What the window says at each step of a write; from the first change of the drive on, not to unplug it.
     [[nodiscard]] static QString text_of(const WriteProgress& progress);
+    // What the window says of the space of a drive whose free space is known, with the room its list takes.
+    [[nodiscard]] static QString space_text(const Drive& drive, const PlanRoom& room);
 
 signals:
     // A reading again of the drive has been looked at, whether it changed the list or not.
@@ -95,6 +98,22 @@ private:
     // but a write that failed, left audio files out or could not be read back keeps it open with the outcome.
     enum class AfterWrite { eject, stay_open, close };
 
+    // The drive and the list a question was asked about.
+    struct AskedAbout {
+        QString drive;
+        quint64 list = 0;
+    };
+
+    // What the free space's slot can say, the indexes of space_texts().
+    enum SpaceText : std::size_t {
+        free_of_all_text,
+        too_large_text,
+        after_writing_text,
+        no_room_text,
+        too_many_files_text,
+        space_text_kinds
+    };
+
     void make_toolbar();
     QWidget* make_list_page();
     QWidget* make_message_page();
@@ -107,6 +126,8 @@ private:
     // The bar at the bottom while an audio file is chosen; disabled and stopped for anything else.
     void update_preview(const std::vector<int>& chosen);
     void update_space();
+    // Every text of the free space's slot, so that the slot is made as wide as the widest of them.
+    [[nodiscard]] static std::array<QString, space_text_kinds> space_texts(const QString& size, const QString& of = {});
     // The toolbar never narrower than its buttons: its free space slot sized for the longest text.
     void fit_toolbar();
     void settle_toolbar(int pass);
@@ -141,6 +162,8 @@ private:
     void hide_notice();
     // In a message box, with names shown as they are written, never read as HTML.
     void tell(NoticeKind kind, const QString& text);
+    // Asks a question that has Cancel, the default, with one button beside it that goes on; true when that was pressed.
+    [[nodiscard]] static bool goes_on(QMessageBox& question, const QString& action, QMessageBox::ButtonRole role);
     // What a fresh reading of the drive brings as its part of the notice.
     [[nodiscard]] std::optional<NoticePart> drive_warnings() const;
 
@@ -174,15 +197,31 @@ private:
     // The same after a write that went through: its outcome is told on the page, and beside the list once it is back.
     void wait_after_write();
     void tell_written_after_opening();
-    // Asks the titles' reading to end and lets go of the preview's file. Ready once they, and those the details window
+    // That the list is on the drive, and, with written_notes(), what else the write has to say of it.
+    [[nodiscard]] static QString written_text(const QString& name, bool ready_to_eject);
+    [[nodiscard]] QString written_with_notes(const QString& name, bool ready_to_eject) const;
+    // A warning where songs were left out.
+    [[nodiscard]] NoticeKind written_kind() const;
+    void show_written_notes();
+    [[nodiscard]] static QString not_everything_written_text();
+    // Asks what is read behind the list to end and lets go of the preview's file. Ready once they, and those the details window
     // left, read the drive no more; m_background is not among them.
     [[nodiscard]] std::vector<std::shared_future<void>> end_readings();
     // Asks the readings of the drive to end and goes on once none reads any more: at once, or through the event loop, as
     // a reading can hang on a failing drive. Forgotten when the readings are dropped anew.
     void after_readings(std::function<void()> then);
-    void read_drive_again();
-    void use_contents(std::expected<DriveContents, Error> contents, bool keep_changes);
+    // `asked`: by the user, not as the window came to the front.
+    void read_drive_again(bool asked);
+    void use_reading(std::expected<DriveReading, Error> reading, bool keep_changes);
+    // The list and what goes with it, both empty where no drive is shown.
+    void set_list(Arrangement arrangement, Leftovers leftovers);
+    // Of a reading that found the list as it is.
+    void use_leftovers(Leftovers leftovers, bool compare_anew);
+    // Whose clusters TIDYSTK.TMP is on, for the space text, where one is there.
+    void compare_leftovers();
     void read_tags();
+    // What is read behind the list: the titles, and that.
+    void drop_list_readings();
     // `notices`: what is to be told of the same adding already.
     void collect_files(const std::vector<std::filesystem::path>& paths, int folder, int row, QStringList notices);
     void use_incoming(const Incoming& incoming, int folder, int row, QStringList notices);
@@ -196,8 +235,12 @@ private:
     [[nodiscard]] static QString nothing_added_text();
     void add_files();
     void add_folder();
-    // Chosen in a dialog opened over that drive and list.
-    void add_chosen(const QStringList& names, const QString& drive, quint64 list);
+    // Chosen in a dialog opened over what was asked about.
+    void add_chosen(const QStringList& names, const AskedAbout& asked);
+    [[nodiscard]] AskedAbout asked_about() const;
+    // True while the window shows the drive and list a question was asked about. Another list of that drive is told by
+    // `tell_list_changed`; another drive ends without a word.
+    [[nodiscard]] bool still_asked_about(const AskedAbout& asked, const std::function<void()>& tell_list_changed);
     // Where the menu's additions go: the chosen folder, else behind the chosen entry, else the end.
     [[nodiscard]] std::pair<int, int> place_to_add() const;
     void sort(SortKey key);
@@ -207,10 +250,17 @@ private:
     // The chosen songs, and those in the chosen folders, are marked to be converted; says what was left out.
     void convert(AudioFormat target);
     void edit_conversion_settings();
+    // The settings this window shows sizes by and converts by.
+    void use_conversion_settings(const ConversionSettings& settings);
     // What the question before a write says of the conversions, by format, and of the originals that go.
     [[nodiscard]] QStringList conversions_text() const;
+    // Songs left as they are, by the format each is in already: "3 audio files in MP3 already".
+    [[nodiscard]] static QStringList converted_already_texts(const std::map<AudioFormat, int>& songs);
+    [[nodiscard]] static QString left_as_they_are_text(const QStringList& reasons);
     // What the last write that went through could not convert, said after its outcome.
     [[nodiscard]] QString not_converted_text() const;
+    // That, and what it did not have to convert.
+    [[nodiscard]] QStringList written_notes() const;
     [[nodiscard]] int folder_to_sort() const;
     // What the user is asked before entries are deleted: a sentence, and the paths.
     [[nodiscard]] QString deletions_text() const;
@@ -231,6 +281,9 @@ private:
     void read_back_failed(const std::optional<Error>& write_error, const Error& read_error);
     void eject();
     void eject_after_changes();
+    // The page at the end of the work on a drive, which stays shown until a drive is plugged in or chosen; what was
+    // known of its writes and its list go.
+    void show_done(const QIcon& icon, const QString& title, const QString& text);
     // "Prepare for player": what is on the drive is counted, the user asked, and counted once more right before.
     void prepare();
     // The list is passed in where one is at hand already, so it is not read and copied again for every question.
@@ -245,6 +298,8 @@ private:
     void drive_rename_failed(const QString& id, DriveError error);
     void drive_prepared(const QString& id);
     void drive_prepare_failed(const QString& id, DriveError error);
+    // What preparing and renaming share: the work went through.
+    void drive_work_done(const QString& id, const QString& text);
     // What preparing and renaming share: the work ended with an error, on a drive that is still there or not.
     void drive_work_failed(const QString& id, const QString& not_done, const QString& text);
     // A modal question is rejected when the drive it asks about is another one, may hold another medium or cannot be
@@ -263,9 +318,15 @@ private:
 
     DriveSource& m_drives;
     DriveModel m_model;
+    // Beside the list, of the same reading.
+    Leftovers m_leftovers;
+    // The same before TIDYSTK.TMP was compared with the files.
+    Leftovers m_leftovers_as_read;
     Background m_background;
+    // Waits for the titles' reader, which is to be gone before it.
+    Background m_leftover_reader;
     Background m_tag_reader;
-    InfoReaders m_info_readers;
+    Background m_info_reader;
     State m_state = State::no_drive;
     // The drive in the window, also while it is gone or ejected.
     Drive m_drive;
@@ -274,6 +335,8 @@ private:
     // The entries whose titles were asked for, of the list with that number.
     std::set<int> m_tags_asked;
     quint64 m_tags_asked_list = 0;
+    // What was said last of songs marked for a format they turned out to have.
+    QString m_told_converted_already;
     // The last write that began to change this drive went through.
     bool m_wrote = false;
     // A write began to change this drive, whatever came of it.
@@ -334,6 +397,9 @@ private:
     QMenu* m_convert_menu = nullptr;
     // The source names of the songs the last write could not convert and left out.
     QStringList m_not_converted;
+    // Those it was to convert and left as they are, being in the format already: what the list knew as it began, and what it
+    // found itself.
+    std::map<AudioFormat, int> m_left_as_they_are;
     QToolBar* m_toolbar = nullptr;
     QList<NoticePart> m_notice_parts;
     // Notices append while a write and its read-back are on; otherwise a new notice replaces the old.

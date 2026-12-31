@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "copy_folders.h"
 
+#include "drive_contents.h"
 #include "error.h"
 #include "open_file.h"
 #include "pull_safe.h"
@@ -110,32 +111,12 @@ std::vector<fs::directory_entry> all_in(const fs::path& folder) {
     return found;
 }
 
-// Removes it with all in it, the mark after the rest. What another drive is mounted on stays, and the folder with it. On
-// exFAT a pull amid the writing of a name can leave a part of it that no listing shows and no call removes, and the folder
-// with it: it stays with its mark, to be used again.
+// Removes it with all in it, the mark after the rest. On exFAT a pull amid the writing of a name can leave a part of it that
+// no listing shows and no call removes, and the folder with it: it stays with its mark, to be used again.
 void remove_ours(const fs::path& folder) {
     const fs::path mark = folder / folder_mark;
-    const dev_t device = device_of(folder);
     Removals removals;
-    bool all = true;
-    for (const fs::directory_entry& entry : all_in(folder) | std::views::reverse) {
-        if (entry.path() == mark) {
-            continue;
-        }
-        if (is_on_other_drive(entry.path(), device)) {
-            all = false;
-            continue;
-        }
-        try {
-            removals.remove(entry.path(), entry.is_directory());
-        } catch (const std::system_error& error) {
-            if (error.code() != std::errc::directory_not_empty) {
-                throw;
-            }
-            all = false;
-        }
-    }
-    if (!all) {
+    if (!remove_all_in(folder, removals, mark)) {
         return;
     }
     removals.write_back();
@@ -228,12 +209,12 @@ std::vector<fs::path> rescue_folders_on(const fs::path& root) {
     return found;
 }
 
-std::uintmax_t clusters_in(const fs::path& folder, std::uintmax_t cluster_bytes) {
-    std::uintmax_t clusters = 0;
+void add_file_sizes(const fs::path& folder, std::vector<std::uintmax_t>& sizes) {
     for (const fs::directory_entry& entry : all_in(folder)) {
-        clusters += entry.is_regular_file() ? (entry.file_size() + cluster_bytes - 1) / cluster_bytes : 0;
+        if (entry.is_regular_file()) {
+            sizes.push_back(entry.file_size());
+        }
     }
-    return clusters;
 }
 
 // How much there was; none when it cannot be read.
@@ -277,11 +258,34 @@ bool same_content(const fs::path& left, const fs::path& right) {
 
 // A drive that cannot hold a date before 1980 keeps a copy of such a file with 1980-01-01.
 bool same_date(std::int64_t left, std::int64_t right) {
-    constexpr std::int64_t start_of_1981 = 347155200;
-    return left == right || (left < start_of_1981 && right < start_of_1981);
+    return left == right || (left < earliest_told_time && right < earliest_told_time);
 }
 
 } // namespace
+
+bool remove_all_in(const fs::path& folder, Removals& removals, const fs::path& kept) {
+    // The parent's: the folder itself may have another drive mounted on it.
+    const dev_t device = device_of(folder.parent_path());
+    bool all = true;
+    for (const fs::directory_entry& entry : all_in(folder) | std::views::reverse) {
+        if (entry.path() == kept) {
+            continue;
+        }
+        if (is_on_other_drive(entry.path(), device)) {
+            all = false;
+            continue;
+        }
+        try {
+            removals.remove(entry.path(), entry.is_directory());
+        } catch (const std::system_error& error) {
+            if (error.code() != std::errc::directory_not_empty) {
+                throw;
+            }
+            all = false;
+        }
+    }
+    return all;
+}
 
 bool is_unfinished_copy(const fs::path& entry) {
     return is_own_name(entry.filename().string(), unfinished_copy) && status_of_file(entry).has_value();
@@ -404,12 +408,17 @@ std::vector<RescueFolder> whole_rescue_folders(const fs::path& root) {
     return whole;
 }
 
-std::uintmax_t clusters_of_worthless_copies(const fs::path& root, std::uintmax_t cluster_bytes) {
-    std::uintmax_t clusters = is_copy_folder(root / copy_folder) ? clusters_in(root / copy_folder, cluster_bytes) : 0;
-    for (const fs::path& path : rescue_folders_on(root)) {
-        clusters += RescueFolder(path).is_whole() ? 0 : clusters_in(path, cluster_bytes);
+std::vector<std::uintmax_t> sizes_of_worthless_copies(const fs::path& root) {
+    std::vector<std::uintmax_t> sizes;
+    if (is_copy_folder(root / copy_folder)) {
+        add_file_sizes(root / copy_folder, sizes);
     }
-    return clusters;
+    for (const fs::path& path : rescue_folders_on(root)) {
+        if (!RescueFolder(path).is_whole()) {
+            add_file_sizes(path, sizes);
+        }
+    }
+    return sizes;
 }
 
 void remove_worthless_copies(const fs::path& root, const Names& listed) {

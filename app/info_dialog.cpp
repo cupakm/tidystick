@@ -3,10 +3,10 @@
 #include "info_dialog.h"
 
 #include "drive_texts.h"
+#include "file_path.h"
 
 #include <QClipboard>
 #include <QDialogButtonBox>
-#include <QFile>
 #include <QGuiApplication>
 #include <QPushButton>
 #include <QScrollBar>
@@ -32,8 +32,8 @@ constexpr int padding_divisor = 6;
 
 } // namespace
 
-InfoDialog::InfoDialog(InfoSubject subject, InfoReaders& readers, QWidget* parent)
-    : QDialog(parent), m_subject(std::move(subject)), m_readers(readers), m_text(new QTextBrowser(this)),
+InfoDialog::InfoDialog(InfoSubject subject, Background& reader, QWidget* parent)
+    : QDialog(parent), m_subject(std::move(subject)), m_reader(reader), m_text(new QTextBrowser(this)),
       m_copied(new QTimer(this)) {
     setWindowTitle(tr("Details: %1").arg(drive_word(m_subject.drive)));
     auto* layout = new QVBoxLayout(this);
@@ -55,10 +55,9 @@ InfoDialog::InfoDialog(InfoSubject subject, InfoReaders& readers, QWidget* paren
     show_sections();
 }
 
-// Nothing the readings still say reaches this window.
+// Nothing the reading still says reaches this window.
 InfoDialog::~InfoDialog() {
-    m_readers.contents.drop();
-    m_readers.cluster.drop();
+    m_reader.drop();
 }
 
 QString InfoDialog::text_to_copy() const {
@@ -99,13 +98,8 @@ void InfoDialog::update_drive(const Drive& drive, const std::optional<DriveDetai
             return;
         }
         m_subject.facts = {};
-        m_subject.cluster_bytes.reset();
-        m_subject.cluster_failed = false;
-        m_readers.cluster.drop();
-        m_cluster_asked = false;
         read_contents();
     }
-    read_cluster();
     show_sections();
 }
 
@@ -123,34 +117,13 @@ void InfoDialog::read_contents() {
         return;
     }
     m_subject.state = ContentsState::reading;
-    m_readers.contents.start([this, place](const std::stop_token& stop, const Background::Post& post) {
-        auto facts = read_facts(std::filesystem::path(QFile::encodeName(place).toStdString()), stop);
+    m_reader.start([this, place](const std::stop_token& stop, const Background::Post& post) {
+        auto facts = read_facts(path_of(place), stop);
         post([this, facts = std::move(facts)] {
             if (facts) {
                 m_subject.facts = *facts;
             }
             m_subject.state = facts ? ContentsState::read : ContentsState::unreadable;
-            show_sections();
-        });
-    });
-    read_cluster();
-}
-
-// Asked apart from the contents, and only when the free space is known: the system counts the free clusters before
-// that, which takes seconds on a large drive.
-void InfoDialog::read_cluster() {
-    const QString place = m_subject.drive.mount_point;
-    if (place.isEmpty() || !m_subject.drive.free_space || m_subject.cluster_bytes || m_subject.cluster_failed ||
-        m_cluster_asked) {
-        return;
-    }
-    m_cluster_asked = true;
-    m_readers.cluster.start([this, place](const std::stop_token& /*stop*/, const Background::Post& post) {
-        const auto bytes = read_cluster_bytes(std::filesystem::path(QFile::encodeName(place).toStdString()));
-        post([this, bytes] {
-            m_cluster_asked = false;
-            m_subject.cluster_bytes = bytes;
-            m_subject.cluster_failed = !bytes.has_value();
             show_sections();
         });
     });

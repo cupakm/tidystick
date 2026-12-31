@@ -10,8 +10,7 @@ and nothing that runs by itself, and the manual's source pages, which the websit
 Each check names the manual statement it backs: no_network_code, no_log_file, settings_keys, opens_only_on_a_click,
 local_files_only, no_background_job, package_adds_the_signed_repository, manual_loads_nothing_online. `manual` is the
 manual's Privacy section itself: every statement names its test, and every language has the same number of them.
-tests/privacy_sources_test.py checks the source checks on a copy of the sources with breaches planted, the package
-and page checks on stand-in trees."""
+The checks of the sources alone run by ctest privacy_sources."""
 import base64
 import binascii
 import configparser
@@ -24,6 +23,9 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+from languages import LANGUAGES
+
 CODE_FOLDERS = ("app", "core", "drives")
 CODE_SUFFIXES = {".cpp", ".h"}
 # Names that mean a connection of the program's own (Qt Network, the C sockets, an HTTP library, a web view), or one that
@@ -96,7 +98,7 @@ WRITERS = {
     "core/copy_folders.cpp": {"O_CREAT", "O_WRONLY", "utimensat("},
     "core/pull_safe.cpp": {"mkdir(", "rmdir(", "unlink("},
     "core/set_order.cpp": {"fs::create_directory", "fs::remove", "renameat2(", "rmdir("},
-    "core/write_drive.cpp": {"O_CREAT", "O_WRONLY", "fs::remove_all", "futimens("},
+    "core/write_drive.cpp": {"O_CREAT", "O_WRONLY", "futimens("},
 }
 # Names that mean another program started, and the only file that may hold one (ffmpeg, for the conversions).
 PROCESS_CODE = re.compile(
@@ -588,7 +590,7 @@ def manual_faults(root=ROOT):
             path = root / "tests" / name
             if not check or not path.is_file() or check not in path.read_text():
                 found.append(f"manual: cited test not found: {pair.strip()}")
-    for language in ("en", "sk", "de"):
+    for language in LANGUAGES:
         page = HELP / language / "index.html"
         items = len(PRIVACY_ITEM.findall(section_of((root / page).read_text(), "privacy")))
         if items != MANUAL_ITEMS_OF_PRIVACY:

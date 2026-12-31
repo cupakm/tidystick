@@ -42,12 +42,8 @@ constexpr std::size_t head_bytes = 4096;
 constexpr std::uintmax_t widest_step = std::uintmax_t{1} << 20U;
 // Two files written at once can take turns on its clusters, so a step is a part of its length.
 constexpr std::uintmax_t steps_in_its_length = 4;
-// FAT keeps a time in steps of two seconds.
-constexpr std::int64_t time_slack = 2;
 // Drives keep local times, and the systems that write to one may be in time zones from UTC-12 to UTC+14.
 constexpr std::int64_t farthest_time_zones = std::int64_t{26} * 60 * 60;
-// 1981-01-01: what has an earlier date was written without a clock or keeps none.
-constexpr std::int64_t earliest_told_time = 347155200;
 // Its last cluster is known by fewer bytes only when they can tell something.
 constexpr std::size_t fewest_telling_bytes = 16;
 
@@ -188,12 +184,6 @@ struct statx dates_of(const fs::path& path) {
     return status;
 }
 
-void stop_if_asked(const std::stop_token& stop) {
-    if (stop.stop_requested()) {
-        throw Refusal({ErrorKind::cancelled});
-    }
-}
-
 // Whether it may have come onto the drive since then, by the system that wrote it.
 bool is_newer(const struct statx& dates, std::int64_t since) {
     const std::int64_t made = (dates.stx_mask & STATX_BTIME) != 0 ? dates.stx_btime.tv_sec : 0;
@@ -227,9 +217,9 @@ public:
           m_reads_last(m_short_head > 0 && (!leftover.is_fat || leftover.size <= leftover.cluster)), m_tails(m_whole_head + 1) {}
 
     // Reads its last cluster, which may hold fewer bytes: they are compared with as many of each of the leftover copy's.
-    void add_file(int entry, fs::path path, std::uintmax_t size, LeftoverCopy::Sharers& found) {
+    void add_file(int entry, fs::path path, std::uintmax_t size, UnfinishedCopy& found) {
         stop_if_asked(m_stop);
-        File file{.entry = entry, .path = std::move(path), .clusters = (size + m_leftover.cluster - 1) / m_leftover.cluster};
+        File file{.entry = entry, .path = std::move(path), .clusters = clusters_of(size, m_leftover.cluster)};
         const struct statx dates = dates_of(file.path);
         const bool newer = is_newer(dates, m_leftover.newer_from) || size == m_leftover.size;
         file.newer_by_its_dates = is_newer(dates, m_leftover.made);
@@ -248,7 +238,7 @@ public:
         } catch (const std::system_error&) {
             // Whether it lies there cannot be told; an old one of another size does not.
             if (newer) {
-                found.files.push_back(entry);
+                found.sharers.push_back(entry);
                 found.unreadable.push_back(entry);
             }
             return;
@@ -280,7 +270,7 @@ public:
         return hash;
     }
 
-    void compare(LeftoverCopy::Sharers& found) {
+    void compare(UnfinishedCopy& found) {
         // Clusters of one byte over and over are on every other drive: they tell only where there is nothing else to go by.
         m_uniform_tells = m_leftover.is_fat || std::ranges::all_of(m_heads, &Head::uniform);
         for (const Head& head : m_heads) {
@@ -301,7 +291,7 @@ public:
                 shares = true;
             }
             if (shares) {
-                found.files.push_back(file.entry);
+                found.sharers.push_back(file.entry);
             }
         }
     }
@@ -409,8 +399,8 @@ LeftoverCopy::LeftoverCopy(const fs::path& root) : m_root(root), m_path(root / u
     if ((status.stx_mask & STATX_BTIME) != 0) {
         // It got the song's date once it was whole. One that is not whole became no song, and nothing came to its clusters: the
         // files written just before it need not all be read.
-        const bool was_whole = status.stx_mtime.tv_sec < status.stx_btime.tv_sec - time_slack;
-        m_made = status.stx_btime.tv_sec - time_slack;
+        const bool was_whole = status.stx_mtime.tv_sec < status.stx_btime.tv_sec - time_step;
+        m_made = status.stx_btime.tv_sec - time_step;
         m_newer_from = m_made - (was_whole ? farthest_time_zones : 0);
     }
     struct statvfs system{};
@@ -452,10 +442,10 @@ bool LeftoverCopy::has_newer_empty_folder(const DriveContents& contents) const {
     return false;
 }
 
-LeftoverCopy::Sharers LeftoverCopy::sharers(const DriveContents& contents, const std::vector<int>& entries,
-                                            const std::stop_token& stop) {
+UnfinishedCopy LeftoverCopy::compared_with(const DriveContents& contents, const std::vector<int>& entries,
+                                           const std::stop_token& stop) {
     m_hashes.clear();
-    Sharers found;
+    UnfinishedCopy found{.size = m_size, .compared = true};
     if (m_size == 0) {
         return found;
     }
@@ -475,7 +465,7 @@ LeftoverCopy::Sharers LeftoverCopy::sharers(const DriveContents& contents, const
     search.compare(found);
     // One that never held anything is nothing but zeros, as much of a song is.
     found.stays = search.holds_a_folder() || (search.holds_zeros() && has_newer_empty_folder(contents));
-    std::ranges::sort(found.files);
+    std::ranges::sort(found.sharers);
     return found;
 }
 
@@ -492,6 +482,18 @@ bool LeftoverCopy::is_written_over() {
 
 void LeftoverCopy::remove() const {
     Removals().remove(m_path, false);
+}
+
+void compare_with_files(Leftovers& leftovers, LeftoverCopy& copy, const DriveContents& contents, const std::stop_token& stop) {
+    // A file that a rescue folder holds is safe there.
+    std::vector<int> others;
+    for (std::size_t at = 0; at < contents.entries.size(); ++at) {
+        const int entry = static_cast<int>(at);
+        if (!contents.entries[at].folder && !leftovers.rescued.contains(entry)) {
+            others.push_back(entry);
+        }
+    }
+    leftovers.unfinished_copy = copy.compared_with(contents, others, stop);
 }
 
 } // namespace tidystick

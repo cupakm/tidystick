@@ -5,6 +5,7 @@
 // (the program run again under each setting), Qt's own buttons in that language, and the order of names by the
 // collation setting.
 #include "name_order.h"
+#include "languages.h"
 #include "translations.h"
 
 #include "about_dialog.h"
@@ -58,10 +59,49 @@ struct Language {
     QString code;
     int plural_forms;
 };
-const std::array<Language, 2> translated_languages{Language{u"sk"_s, 3}, Language{u"de"_s, 2}};
-
 QString sources_folder() {
     return QDir(QStringLiteral(TIDYSTICK_TESTS "/..")).canonicalPath();
+}
+
+// All but English, each with the plural forms Qt gives it; the_list_of_languages_is_met holds them to the list.
+const std::array<Language, 2> translated_languages{Language{u"de"_s, 2}, Language{u"sk"_s, 3}};
+
+QStringList translated_codes() {
+    QStringList codes;
+    for (const Language& language : translated_languages) {
+        codes << language.code;
+    }
+    return codes;
+}
+
+// The languages of the program's texts, i18n/languages.txt, but English.
+QStringList listed_but_english() {
+    QStringList codes;
+    for (const char* code : languages) {
+        if (code != languages.front()) {
+            codes << QString::fromLatin1(code);
+        }
+    }
+    codes.sort();
+    return codes;
+}
+
+// The languages a packaging file gives its texts in, by the name of the text: the group of `marked` is the name, the
+// other the language's code.
+QMap<QString, QStringList> languages_by_text(const QString& file, const QRegularExpression& marked) {
+    QFile source(sources_folder() + u'/' + file);
+    QMap<QString, QStringList> found;
+    if (!source.open(QIODevice::ReadOnly)) {
+        return found;
+    }
+    for (const QRegularExpressionMatch& match : marked.globalMatch(QString::fromUtf8(source.readAll()))) {
+        QStringList& codes = found[match.captured(u"text"_s)];
+        if (!codes.contains(match.captured(u"code"_s))) {
+            codes << match.captured(u"code"_s);
+            codes.sort();
+        }
+    }
+    return found;
 }
 
 // The letters after "&" in the texts of one scope are all different; the clashes, one line each.
@@ -86,6 +126,29 @@ class TranslationsTest : public QObject {
     Q_OBJECT
 
 private slots:
+    // What has to name each language of the list by itself, as its format asks for it.
+    void the_list_of_languages_is_met() {
+        const QStringList listed = listed_but_english();
+        QStringList here = translated_codes();
+        here.sort();
+        QCOMPARE(here, listed);
+        static const QRegularExpression desktop(u"^(?<text>\\w+)\\[(?<code>\\w+)\\]="_s,
+                                                QRegularExpression::MultilineOption);
+        static const QRegularExpression metainfo(u"<(?<text>\\w+) xml:lang=\"(?<code>\\w+)\""_s);
+        for (const auto& [file, marked] : {std::pair{u"packaging/tidystick.desktop"_s, desktop},
+                                           std::pair{u"packaging/tidystick.metainfo.xml.in"_s, metainfo}}) {
+            const QMap<QString, QStringList> texts = languages_by_text(file, marked);
+            QVERIFY2(!texts.isEmpty(), qPrintable(file));
+            for (const auto& [text, codes] : texts.asKeyValueRange()) {
+                QVERIFY2(codes == listed, qPrintable(file + u": "_s + text + u" in "_s + codes.join(u' ')));
+            }
+        }
+        // The manual, which the privacy statements and the website are made from.
+        for (const char* code : languages) {
+            QVERIFY2(QFile::exists(sources_folder() + u"/help/%1/index.html"_s.arg(QString::fromLatin1(code))), code);
+        }
+    }
+
     // A text without a translation, or one left unfinished, makes a program half in English.
     void every_text_is_translated_data() {
         QTest::addColumn<QString>("code");
@@ -167,9 +230,9 @@ private slots:
     void the_files_hold_the_texts_of_the_sources_data() {
         QTest::addColumn<QString>("code");
         QTest::addColumn<bool>("plural_only");
-        QTest::newRow("sk") << u"sk"_s << false;
-        QTest::newRow("de") << u"de"_s << false;
-        QTest::newRow("en") << u"en"_s << true;
+        for (const char* code : languages) {
+            QTest::newRow(code) << QString::fromLatin1(code) << (code == languages.front());
+        }
     }
 
     void the_files_hold_the_texts_of_the_sources() {
@@ -333,9 +396,9 @@ private slots:
     // reach only one of them.
     void accelerators_do_not_clash_data() {
         QTest::addColumn<QLocale>("locale");
-        QTest::newRow("en") << QLocale(QLocale::English);
-        QTest::newRow("sk") << QLocale(QLocale::Slovak);
-        QTest::newRow("de") << QLocale(QLocale::German);
+        for (const char* code : languages) {
+            QTest::newRow(code) << QLocale(QString::fromLatin1(code));
+        }
     }
 
     void accelerators_do_not_clash() {
@@ -436,8 +499,8 @@ private slots:
         about_texts << QCoreApplication::translate("QGnomeTheme", "&Close");
         clashes << accelerator_clashes(about_texts, about.windowTitle());
         // The details window: its own buttons beside the standard Close.
-        InfoReaders readers;
-        const InfoDialog details(InfoSubject{.drive = drive}, readers);
+        Background reader;
+        const InfoDialog details(InfoSubject{.drive = drive}, reader);
         QStringList details_texts;
         for (const QAbstractButton* button : details.findChildren<QAbstractButton*>()) {
             details_texts << button->text();

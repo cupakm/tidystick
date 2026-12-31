@@ -14,6 +14,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <ratio>
 #include <span>
 #include <sstream>
 #include <stdexcept>
@@ -59,6 +60,8 @@ constexpr int bits_per_byte = 8;
 constexpr int bits_per_kilobit = 1000;
 constexpr int stereo = 2;
 constexpr int estimated_rate = 44'100;
+// The lowest bit rate of music and speech, 6 kbit/s (Opus: RFC 6716, 1): only near silence takes less.
+constexpr std::uintmax_t least_song_bytes_a_second = 750;
 constexpr auto wait_step = std::chrono::milliseconds(20);
 constexpr fs::perms private_folder = fs::perms::owner_all;
 constexpr std::string_view run_folder_prefix = "write-";
@@ -68,7 +71,7 @@ constexpr std::string_view run_folder_prefix = "write-";
 constexpr std::string_view song_readers = "mp3,flac,ogg,mov,wav,w64,aiff,ape,asf,wv,mpc,mpc8,aac,loas";
 // A converted copy is decoded to these to measure it: one channel of 8-bit samples, so that a byte is a sample.
 constexpr int measured_rate = 8'000;
-constexpr std::int64_t milliseconds_a_second = 1000;
+using MeasuredSamples = std::chrono::duration<std::int64_t, std::ratio<1, measured_rate>>;
 constexpr std::size_t pipe_bytes = std::size_t{64} << 10U;
 // How much shorter than read_sound_length says a copy may be. The most measured on sound files: 42 ms among the files of
 // tests/audio (an MP3), 45 ms for a WMA of a minute, and 206 ms for an MP3 at 8 kHz, as ffmpeg takes away the silence the
@@ -316,7 +319,7 @@ Measured measure_copy(const fs::path& copy, const std::stop_token& stop) {
     std::int64_t samples = 0;
     const Run run = run_tool("ffmpeg", arguments, stop,
                              [&samples](std::string_view bytes) { samples += static_cast<std::int64_t>(bytes.size()); });
-    return {.result = run.result, .length = std::chrono::milliseconds(samples * milliseconds_a_second / measured_rate)};
+    return {.result = run.result, .length = std::chrono::duration_cast<std::chrono::milliseconds>(MeasuredSamples(samples))};
 }
 
 // ffmpeg ends with success also when it lost much of the sound to damage in the source, so the copy's length decides.
@@ -461,26 +464,17 @@ QString conversion_ending(AudioFormat target) {
                                                : QStringLiteral(".m4a");
 }
 
-AudioFormat format_of_ending(const QString& name) {
-    const QString ending = name.sliced(std::max<qsizetype>(name.lastIndexOf(u'.'), 0)).toLower();
-    static const std::array<std::pair<QLatin1StringView, AudioFormat>, 12> endings{{
-        {QLatin1StringView(".mp3"), AudioFormat::mp3},     {QLatin1StringView(".mp2"), AudioFormat::mp2},
-        {QLatin1StringView(".aac"), AudioFormat::aac},     {QLatin1StringView(".flac"), AudioFormat::flac},
-        {QLatin1StringView(".ogg"), AudioFormat::ogg_vorbis}, {QLatin1StringView(".opus"), AudioFormat::opus},
-        {QLatin1StringView(".wma"), AudioFormat::wma},     {QLatin1StringView(".wav"), AudioFormat::wav},
-        {QLatin1StringView(".aiff"), AudioFormat::aiff},   {QLatin1StringView(".ape"), AudioFormat::ape},
-        {QLatin1StringView(".mpc"), AudioFormat::musepack}, {QLatin1StringView(".wv"), AudioFormat::wavpack},
-    }};
-    const auto* const found = std::ranges::find(endings, ending, [](const auto& pair) { return QString(pair.first); });
-    return found == endings.end() ? AudioFormat::unknown : found->second;
-}
-
 bool is_lossless_target(AudioFormat target) {
     return target == AudioFormat::flac || target == AudioFormat::wav || target == AudioFormat::alac;
 }
 
 bool is_lossy(AudioFormat format) {
     return std::ranges::contains(lossy_formats, format);
+}
+
+bool is_converted_already(const AudioTags& song, AudioFormat target) {
+    const bool in_another_kind_of_file = target == AudioFormat::flac ? song.in_ogg : target == AudioFormat::aac && !song.in_mp4;
+    return song.format == target && !in_another_kind_of_file;
 }
 
 SourceSound read_source_sound(const fs::path& file, const std::stop_token& stop) {
@@ -567,6 +561,13 @@ std::uintmax_t estimated_size(const Conversion& conversion, const AudioTags& sou
     const double pcm = seconds * (rate == as_source ? estimated_rate : rate) *
                        (source.channels > 0 ? source.channels : stereo) * bits / bits_per_byte;
     return static_cast<std::uintmax_t>(conversion.target == AudioFormat::wav ? pcm : pcm * lossless_share);
+}
+
+std::uintmax_t likely_size(const Conversion& conversion, AudioTags source, std::uintmax_t source_size) {
+    if (source.length) {
+        source.length = std::min(*source.length, std::chrono::seconds(source_size / least_song_bytes_a_second + 1));
+    }
+    return estimated_size(conversion, source, source_size);
 }
 
 std::vector<std::string> ffmpeg_arguments(const Conversion& conversion, const SourceSound& source, const fs::path& input,

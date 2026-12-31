@@ -3,6 +3,8 @@
 #include "label_edit.h"
 
 #include <QCoreApplication>
+#include <QGridLayout>
+#include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
 #include <QValidator>
@@ -47,6 +49,10 @@ private:
     FileSystemKind m_file_system;
 };
 
+QString translated(const char* text) {
+    return QCoreApplication::translate("LabelEdit", text);
+}
+
 } // namespace
 
 QLabel* plain_label(const QString& text, QWidget* parent) {
@@ -61,8 +67,37 @@ QLineEdit* make_label_edit(FileSystemKind file_system, QWidget* parent) {
     edit->setMaxLength(static_cast<int>(longest_label));
     edit->setValidator(new LabelValidator(file_system, edit));
     edit->setFixedWidth(edit->fontMetrics().averageCharWidth() * label_width_characters);
-    edit->setPlaceholderText(QCoreApplication::translate("LabelEdit", "No name"));
+    edit->setPlaceholderText(translated(QT_TRANSLATE_NOOP("LabelEdit", "No name")));
     return edit;
+}
+
+void add_row(QGridLayout* rows, const QString& what, const QString& text, QWidget* parent) {
+    const int row = rows->rowCount();
+    rows->addWidget(new QLabel(what, parent), row, 0, Qt::AlignTop);
+    rows->addWidget(plain_label(text, parent), row, 1);
+}
+
+void add_name_now_row(QGridLayout* rows, const QString& name, QWidget* parent) {
+    add_row(rows, translated(QT_TRANSLATE_NOOP("LabelEdit", "Name now:")),
+            name.isEmpty() ? translated(QT_TRANSLATE_NOOP("LabelEdit", "None")) : name, parent);
+}
+
+void add_new_name_row(QGridLayout* rows, QLineEdit* edit, FileSystemKind file_system, QWidget* parent) {
+    auto* label_text = new QLabel(translated(QT_TRANSLATE_NOOP("LabelEdit", "&New name:")), parent);
+    label_text->setBuddy(edit);
+    const int row = rows->rowCount();
+    rows->addWidget(label_text, row, 0);
+    auto* label_row = new QHBoxLayout;
+    label_row->addWidget(edit);
+    // Beside the field, on one line.
+    const QString limit_text = file_system == FileSystemKind::fat
+                                   ? translated(QT_TRANSLATE_NOOP("LabelEdit", "at most %1 letters and digits"))
+                                   : translated(QT_TRANSLATE_NOOP("LabelEdit", "at most %1 characters"));
+    auto* limit = plain_label(limit_text.arg(longest_label), parent);
+    limit->setWordWrap(false);
+    label_row->addWidget(limit);
+    label_row->addStretch(1);
+    rows->addLayout(label_row, row, 1);
 }
 
 } // namespace tidystick

@@ -21,9 +21,12 @@ import textwrap
 from pathlib import Path
 from xml.sax.saxutils import escape
 
+# Beside this script, also where Python runs it isolated (-I).
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from languages import LANGUAGES
+
 HISTORY_DIR = Path(__file__).resolve().parent.parent / "history"
-# English first, without xml:lang; then the translations as the metainfo orders them.
-LANGUAGES = ("en", "de", "sk")
+# The list's order: English first, without xml:lang; then the translations as the metainfo orders them.
 BLOCKS = ("p", "li")
 OTHER_HEADINGS = ("h1", "h2", "h4", "h5", "h6")
 WIDTH = 78   # lintian warns above 80 columns in debian/changelog

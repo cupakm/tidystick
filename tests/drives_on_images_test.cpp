@@ -301,7 +301,7 @@ void DrivesOnImagesTest::drives() {
     const QString place = opened.first().at(1).toString();
     QVERIFY(mounted(attached.device()));
     QTRY_COMPARE(found().mount_point, place);
-    QTRY_VERIFY(found().free_space > 0);
+    QTRY_VERIFY(found().free_space.value_or(FreeSpace()).bytes > 0);
 
     const auto eject = [&] {
         QSignalSpy closed(&drives, &Drives::ejected);

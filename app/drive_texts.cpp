@@ -71,10 +71,14 @@ QString file_size_text(std::uintmax_t bytes) {
     return units < unit_step ? shown(units * unit, 0) : shown(unit * unit_step, 1);
 }
 
+QString maker_and_model(const Drive& drive) {
+    return QStringList{drive.maker, drive.model}.join(u' ').simplified();
+}
+
 QString drive_word(const Drive& drive) {
     QString name = drive.label;
     if (name.isEmpty()) {
-        name = QStringList{drive.maker, drive.model}.join(u' ').simplified();
+        name = maker_and_model(drive);
     }
     if (name.isEmpty()) {
         name = drive.kind == DriveKind::disk ? translated(QT_TRANSLATE_NOOP("DriveTexts", "External hard disk"))

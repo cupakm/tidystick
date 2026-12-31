@@ -17,6 +17,8 @@ namespace tidystick {
 [[nodiscard]] QString size_text(qint64 bytes);
 // A file's or a folder's size in the same units: one decimal below 10 of a unit, none above.
 [[nodiscard]] QString file_size_text(std::uintmax_t bytes);
+// Its maker and model as one name; empty when it has neither.
+[[nodiscard]] QString maker_and_model(const Drive& drive);
 // What the user knows the drive by: its name, else its maker and model. Whether it is a stick or a card is only a guess,
 // so the texts fit both.
 [[nodiscard]] QString drive_word(const Drive& drive);

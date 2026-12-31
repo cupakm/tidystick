@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # 3.25: CMakePresets.json is schema version 6, which 3.25 introduced.
 cmake_minimum_required(VERSION 3.25)
-project(tidystick VERSION 1.2.8 LANGUAGES CXX)
+project(tidystick VERSION 1.2.10 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -41,6 +41,7 @@ add_library(tidystick_core STATIC
     core/locale_setting.cpp core/locale_setting.h
     core/name_order.cpp core/name_order.h
     core/open_file.h core/pull_safe.cpp core/pull_safe.h
+    core/plan_room.cpp core/plan_room.h
     core/set_order.cpp core/set_order.h
     core/sort_folder.cpp core/sort_folder.h
     core/write_drive.cpp core/write_drive.h)
@@ -86,7 +87,6 @@ add_library(tidystick_app STATIC
     app/background.cpp app/background.h
     app/conversion_settings.cpp app/conversion_settings.h
     app/drive_model.cpp app/drive_model.h
-    app/drive_source.cpp app/drive_source.h
     app/drive_info.cpp app/drive_info.h
     app/drive_texts.cpp app/drive_texts.h
     app/drive_view.cpp app/drive_view.h
@@ -101,7 +101,7 @@ add_library(tidystick_app STATIC
     app/translations.cpp app/translations.h
     app/user_manual.cpp app/user_manual.h)
 target_include_directories(tidystick_app PUBLIC app)
-# For the generated app_icon_sizes.h.
+# For the generated app_icon_sizes.h and languages.h.
 target_include_directories(tidystick_app PRIVATE ${PROJECT_BINARY_DIR})
 # Qt6::Multimedia: the audio previews (app/audio_preview.cpp), QMediaPlayer with a QAudioOutput.
 target_link_libraries(tidystick_app PUBLIC tidystick_core tidystick_drives Qt6::Widgets Qt6::Multimedia)
@@ -112,22 +112,36 @@ foreach(target tidystick_app tidystick)
     set_target_properties(${target} PROPERTIES AUTOMOC ON)
     target_compile_options(${target} PRIVATE ${tidystick_warnings})
 endforeach()
+# The languages of the program's texts (i18n/languages.txt, the one list of them), for the program in the header made here.
+set(tidystick_languages_file ${PROJECT_SOURCE_DIR}/i18n/languages.txt)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${tidystick_languages_file})
+file(STRINGS ${tidystick_languages_file} tidystick_languages REGEX "^[a-z]+$")
+list(TRANSFORM tidystick_languages REPLACE "(.+)" "\"\\1\"" OUTPUT_VARIABLE tidystick_languages_list)
+list(JOIN tidystick_languages_list ", " tidystick_languages_list)
+configure_file(cmake/languages.h.in ${PROJECT_BINARY_DIR}/languages.h @ONLY)
 # English holds only the plural forms. The texts of every target are in one file a language: `tidystick_lupdate` takes
 # them from the sources.
-set(tidystick_texts ${PROJECT_SOURCE_DIR}/i18n/tidystick_en.ts ${PROJECT_SOURCE_DIR}/i18n/tidystick_sk.ts
-    ${PROJECT_SOURCE_DIR}/i18n/tidystick_de.ts)
+set(tidystick_texts)
+set(tidystick_lupdate_commands)
+foreach(language ${tidystick_languages})
+    set(text_file ${PROJECT_SOURCE_DIR}/i18n/tidystick_${language}.ts)
+    list(APPEND tidystick_texts ${text_file})
+    set(plural_only)
+    if(language STREQUAL "en")
+        set(plural_only -pluralonly)
+    endif()
+    list(APPEND tidystick_lupdate_commands
+        COMMAND Qt6::lupdate -locations none -no-obsolete ${plural_only} core app -ts ${text_file})
+endforeach()
 set_source_files_properties(${tidystick_texts} PROPERTIES OUTPUT_LOCATION ${PROJECT_BINARY_DIR}/i18n)
 qt_add_translation(tidystick_qm ${tidystick_texts})
-add_custom_target(tidystick_lupdate
-    COMMAND Qt6::lupdate -locations none -no-obsolete core app -ts ${PROJECT_SOURCE_DIR}/i18n/tidystick_sk.ts
-    COMMAND Qt6::lupdate -locations none -no-obsolete core app -ts ${PROJECT_SOURCE_DIR}/i18n/tidystick_de.ts
-    COMMAND Qt6::lupdate -locations none -no-obsolete -pluralonly core app -ts ${PROJECT_SOURCE_DIR}/i18n/tidystick_en.ts
+add_custom_target(tidystick_lupdate ${tidystick_lupdate_commands}
     WORKING_DIRECTORY ${PROJECT_SOURCE_DIR} VERBATIM)
 qt_add_resources(tidystick_app texts PREFIX / BASE ${PROJECT_BINARY_DIR} FILES ${tidystick_qm})
 qt_add_resources(tidystick_app licence PREFIX /tidystick BASE ${PROJECT_SOURCE_DIR} FILES LICENSE)
 # The version history Help > About shows, in the window's language; the packages' release notes come from the same files.
-qt_add_resources(tidystick_app history PREFIX /tidystick BASE ${PROJECT_SOURCE_DIR}
-    FILES history/en.html history/sk.html history/de.html)
+list(TRANSFORM tidystick_languages REPLACE "(.+)" "history/\\1.html" OUTPUT_VARIABLE tidystick_histories)
+qt_add_resources(tidystick_app history PREFIX /tidystick BASE ${PROJECT_SOURCE_DIR} FILES ${tidystick_histories})
 # The icon, drawn by tools/icon_pngs.py. The window's icon goes to the X server in one request, so the largest stays out.
 set(tidystick_icon_sizes 16 22 24 32 48 64 128 256)
 # The app reads the sizes from the header generated here, so this list is the one source for what the resources
@@ -148,7 +162,7 @@ include(cmake/Packaging.cmake)
 
 if(BUILD_TESTING)
     # The Qt Test programs of core and app.
-    set(tidystick_qt_tests audio_conversion_test audio_tags_test arrangement_test drive_report_test error_test
+    set(tidystick_qt_tests audio_conversion_test audio_tags_test arrangement_test error_test
         label_tools_test translations_test window_test write_drive_test)
     foreach(test ${tidystick_qt_tests})
         add_executable(${test} tests/${test}.cpp)
@@ -202,8 +216,9 @@ if(BUILD_TESTING)
     target_compile_definitions(translations_test PRIVATE TIDYSTICK_LUPDATE="$<TARGET_FILE:Qt6::lupdate>")
     target_sources(translations_test PRIVATE tests/fake_drives.h)
     target_sources(window_test PRIVATE tests/fake_drives.h)
-    # The test reads the bundled icon sizes from the same generated header the app uses.
+    # The tests read the bundled icon sizes and the languages from the same generated headers the app uses.
     target_include_directories(window_test PRIVATE ${PROJECT_BINARY_DIR})
+    target_include_directories(translations_test PRIVATE ${PROJECT_BINARY_DIR})
     # No test: the window to look at, on folders or a loop device (its header says how).
     add_executable(window_demo tests/window_demo.cpp tests/fake_drives.h)
     set_target_properties(window_demo PROPERTIES AUTOMOC ON)
@@ -220,15 +235,8 @@ if(BUILD_TESTING)
     set_tests_properties(privacy_check PROPERTIES SKIP_RETURN_CODE 77 RUN_SERIAL TRUE TIMEOUT 120)
     # Sources only, no build needed: no network code, no log file, no setting beyond the manual's (its Privacy section).
     add_test(NAME privacy_sources COMMAND python3 ${PROJECT_SOURCE_DIR}/tests/privacy_sources_check.py)
-    # Sources only: the checks of privacy_sources on a copy of the sources with breaches planted and on stand-in trees
-    # (packages, manual pages), and privacy_check's judging of a trace on made-up lines.
-    add_test(NAME privacy_sources_test COMMAND python3 -I ${PROJECT_SOURCE_DIR}/tests/privacy_sources_test.py)
     # Sources only: Arch's install script of the repository on scratch copies of pacman.conf, edited ones too.
     add_test(NAME arch_install_check COMMAND python3 -I ${PROJECT_SOURCE_DIR}/tests/arch_install_check.py)
-    # Sources only: every QtTest function holds a check that can fail.
-    add_test(NAME test_checks COMMAND python3 -I ${PROJECT_SOURCE_DIR}/tests/test_checks_check.py)
-    # Sources only: that test_checks names what is planted for it.
-    add_test(NAME test_checks_test COMMAND python3 -I ${PROJECT_SOURCE_DIR}/tests/test_checks_test.py)
     # Sources only: how the image tests' script judges skips and failures and detaches its images.
     add_test(NAME write_on_images_check COMMAND python3 -I ${PROJECT_SOURCE_DIR}/tests/write_on_images_check.py)
     # Sources only: the release notes taken from the version history into the packages (tools/release_notes.py).

@@ -3,6 +3,16 @@ SPDX-FileCopyrightText: 2026 Marek Cupak
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <p>What changed in each release, newest first, with the day it was released.</p>
+<h3>1.2.10 (2026-12-31)</h3>
+<ul>
+<li>Pulling out the stick or card just as Tidystick cleaned up after a stopped or failed write could, in rare cases, cost another file at a later write. It no longer does.</li>
+<li>The window now counts the space as the write does: it says that the new files are too large, or that there is too little free space, where a write would be refused for want of space (the size of audio files still to be converted is an estimate). It used to count in another way, so a write could be refused although the window showed free space, or the window called files too large that would have fitted. A damaged audio file that states a false length no longer counts as huge.</li>
+<li>On an exFAT stick or card with almost no free space, a write could stop halfway because Linux did not find the last free places. Such a write is now refused before anything is changed: it needs a little more free space than the files take, some 2 to 8 MB on most sticks and cards.</li>
+<li>An audio file that turns out to be in the chosen format already is no longer converted once more, which cost quality; its sound stays as it is, and the window says how many such files there were.</li>
+<li>An audio file that could not be converted keeps its place in the list after a stopped write also when it was left under a name such as “song (2)”, and a name you typed no longer loses what follows its last dot.</li>
+<li>When another program changed the stick or card, a folder you had moved and renamed could be taken for a trash, and “Empty the trash” would then have deleted its files. It now goes back to its old place.</li>
+<li>With two windows open, each now shows sizes and converts by one set of settings: those it was opened with, or those shown or chosen in its settings window since.</li>
+</ul>
 <h3>1.2.8 (2026-12-27)</h3>
 <ul>
 <li>In rare cases a file you had put into one of Tidystick's own working folders on the stick (TIDYSTK3, TIDYSTK4 or TIDYSTK5) was not listed, and the next write deleted it. Such a file is now listed and stays, unless it cannot be told from an unfinished copy of a file on the stick.</li>

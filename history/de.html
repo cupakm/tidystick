@@ -3,6 +3,16 @@ SPDX-FileCopyrightText: 2026 Marek Cupak
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <p>Was sich in jeder Version geändert hat, die neueste zuerst, mit dem Tag ihrer Veröffentlichung.</p>
+<h3>1.2.10 (2026-12-31)</h3>
+<ul>
+<li>Wurde der Stick oder die Karte genau dann abgezogen, wenn Tidystick nach einem angehaltenen oder fehlgeschlagenen Schreiben aufräumte, konnte das in seltenen Fällen bei einem späteren Schreiben eine andere Datei kosten. Das geschieht nicht mehr.</li>
+<li>Das Fenster zählt den Platz jetzt so wie das Schreiben: Würde das Schreiben aus Platzmangel abgelehnt, meldet es, dass die neuen Dateien zu groß sind oder der freie Platz zu klein ist (die Größe von Audiodateien, die erst noch umgewandelt werden, ist geschätzt). Bisher zählte es anders, sodass ein Schreiben abgelehnt werden konnte, obwohl das Fenster freien Platz zeigte, oder das Fenster Dateien zu groß nannte, die gepasst hätten. Eine beschädigte Audiodatei, die eine falsche Länge angibt, zählt nicht mehr als riesig.</li>
+<li>Auf einem Stick oder einer Karte mit exFAT und fast keinem freien Platz konnte ein Schreiben auf halbem Weg stehen bleiben, weil Linux die letzten freien Stellen nicht fand. Ein solches Schreiben wird jetzt abgelehnt, bevor etwas geändert wird: Es braucht etwas mehr freien Platz, als die Dateien belegen, bei den meisten Sticks und Karten etwa 2 bis 8 MB.</li>
+<li>Eine Audiodatei, bei der sich zeigt, dass sie schon im gewählten Format ist, wird nicht mehr noch einmal umgewandelt, was Qualität kostete; ihr Klang bleibt, wie er ist, und das Fenster sagt, wie viele solche Dateien es waren.</li>
+<li>Eine Audiodatei, die nicht umgewandelt werden konnte, behält nach einem angehaltenen Schreiben ihren Platz in der Liste auch dann, wenn sie unter einem Namen wie „Lied (2)“ zurückblieb, und ein von Ihnen eingegebener Name verliert nicht mehr, was nach seinem letzten Punkt steht.</li>
+<li>Hatte ein anderes Programm den Stick oder die Karte geändert, konnte ein Ordner, den Sie verschoben und umbenannt hatten, für einen Papierkorb gehalten werden, und „Papierkorb leeren“ hätte dann seine Dateien gelöscht. Er kommt jetzt an seinen alten Platz zurück.</li>
+<li>Sind zwei Fenster offen, zeigt jedes die Größen nach denselben Einstellungen an, nach denen es auch umwandelt: denen, mit denen es geöffnet wurde, oder denen, die seither in seinem Einstellungsfenster angezeigt oder gewählt wurden.</li>
+</ul>
 <h3>1.2.8 (2026-12-27)</h3>
 <ul>
 <li>In seltenen Fällen wurde eine Datei, die Sie in einen von Tidysticks eigenen Arbeitsordnern auf dem Stick gelegt hatten (TIDYSTK3, TIDYSTK4 oder TIDYSTK5), nicht aufgeführt, und das nächste Schreiben löschte sie. Eine solche Datei wird jetzt aufgeführt und bleibt, außer wenn sie sich nicht von einer unfertigen Kopie einer Datei auf dem Stick unterscheiden lässt.</li>

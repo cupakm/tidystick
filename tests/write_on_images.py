@@ -59,7 +59,9 @@ EXFAT_IMAGE = ImageSpec("exfat", "exfat", tuple(FORMATS["exfat"]))
 FAT16_FUNCTIONS = ("fat16_files_leave_a_crowded_top_folder",
                    "a_copy_into_a_subfolder_needs_a_slot_in_a_full_fat16_top_folder",
                    "a_sort_leaves_the_unfinished_copy_its_slot_in_a_full_fat16_top_folder",
-                   "a_full_top_folder_during_the_copy_is_refused_as_no_room_for_files")
+                   "a_full_top_folder_during_the_copy_is_refused_as_no_room_for_files",
+                   "the_window_says_too_many_files_where_the_write_refuses")
+EXFAT_FUNCTIONS = ("a_write_on_a_nearly_full_exfat_drive_goes_through_or_changes_nothing",)
 # The ones that take as long as all the others of their program: they run on images of their own, beside them.
 KILL_FUNCTIONS = ("survives_a_kill", "survives_a_kill_while_files_are_copied_anew")
 FAT16_AND_FAT32_FUNCTIONS = ("makes_any_plan_true", *KILL_FUNCTIONS)
@@ -70,8 +72,9 @@ PLUG_FUNCTIONS = {
     "the_plug_pass_is_refused_when_the_space_runs_short": PLUG_FAT32_IMAGE,
     "the_fat16_plug_check_counts_one_slot_per_plug": PLUG_FAT16_IMAGE,
 }
-# The image of write_drive_test's functions that need one of their own; every other function runs on FAT32.
-OWN_IMAGE_FUNCTIONS = {**dict.fromkeys(FAT16_FUNCTIONS, FAT16_IMAGE), **PLUG_FUNCTIONS}
+# The image of write_drive_test's functions that need one of their own; every other function runs on FAT32 and exFAT.
+OWN_IMAGE_FUNCTIONS = {**dict.fromkeys(FAT16_FUNCTIONS, FAT16_IMAGE), **dict.fromkeys(EXFAT_FUNCTIONS, EXFAT_IMAGE),
+                       **PLUG_FUNCTIONS}
 # A line of Qt Test's log for a function that skipped itself: "SKIP   : Class::function(tag) why". A run names only
 # functions that are for its image, so none is expected: one tells of something this machine lacks (ffmpeg, a user
 # namespace that may mount), and a pass would hide that nothing was checked.
@@ -134,7 +137,7 @@ def lanes_of(write_test, window_test, scratch, environment):
         [window_on(FAT32_IMAGE), Run(FAT32_IMAGE, window_test, (QUIET_CONSOLE_FUNCTION,), "-quiet-console")],
         [window_on(EXFAT_IMAGE)],
         [Run(FAT32_IMAGE, write_test, write_functions)],
-        [Run(EXFAT_IMAGE, write_test, write_functions)],
+        [Run(EXFAT_IMAGE, write_test, write_functions + EXFAT_FUNCTIONS)],
         [Run(spec, write_test, KILL_FUNCTIONS, "-kills") for spec in (FAT32_IMAGE, EXFAT_IMAGE)],
         [Run(FAT16_IMAGE, write_test, FAT16_FUNCTIONS + FAT16_AND_FAT32_FUNCTIONS),
          *(Run(spec, write_test, (function,)) for function, spec in PLUG_FUNCTIONS.items())],

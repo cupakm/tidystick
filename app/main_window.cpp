@@ -7,7 +7,9 @@
 #include "audio_preview.h"
 #include "conversion_settings.h"
 #include "drive_texts.h"
+#include "file_path.h"
 #include "info_dialog.h"
+#include "leftover_copy.h"
 #include "prepare_dialog.h"
 #include "rename_drive_dialog.h"
 #include "theme_icon.h"
@@ -79,8 +81,19 @@ constexpr QLatin1StringView geometry_key("window/geometry");
 // The empty line between the paragraphs of one message or notice.
 constexpr QLatin1StringView paragraph_break("\n\n");
 
-fs::path path_of(const QString& name) {
-    return QFile::encodeName(name).toStdString();
+bool changes_the_space(const PlanRoom& room) {
+    return room.new_files > 0 || room.new_folders > 0 || room.deleted_first > 0 || room.deleted_after > 0;
+}
+
+// Once the list is written; what an interrupted run left goes with any write. Less than nothing for one that does not fit.
+qint64 free_after(const Drive& drive, const PlanRoom& room) {
+    const FreeSpace free = drive.free_space.value_or(FreeSpace());
+    if (!changes_the_space(room)) {
+        return free.bytes;
+    }
+    const auto made = static_cast<qint64>(room.made_first()) + static_cast<qint64>(room.deleted_after);
+    const auto kept = static_cast<qint64>(room.new_files) + static_cast<qint64>(room.new_folders);
+    return free.bytes + (made - kept) * free.cluster_bytes;
 }
 
 // What QProgressBar takes; a part of nothing is everything.
@@ -116,7 +129,7 @@ QString tooltip_of(const QString& text, const QKeySequence& keys) {
 
 std::vector<fs::path> paths_of(const QStringList& names) {
     std::vector<fs::path> paths;
-    std::ranges::transform(names, std::back_inserter(paths), path_of);
+    std::ranges::transform(names, std::back_inserter(paths), [](const QString& name) { return path_of(name); });
     return paths;
 }
 
@@ -212,7 +225,7 @@ MainWindow::MainWindow(DriveSource& drives, QWidget* parent) : QMainWindow(paren
     connect(&m_drives, &DriveSource::prepare_failed, this, &MainWindow::drive_prepare_failed);
     connect(&m_drives, &DriveSource::renamed, this, &MainWindow::drive_renamed);
     connect(&m_drives, &DriveSource::rename_failed, this, &MainWindow::drive_rename_failed);
-    m_model.set_conversion_settings(read_conversion_settings());
+    use_conversion_settings(read_conversion_settings());
     show_no_drive();
     update_drives();
 }
@@ -246,7 +259,7 @@ void MainWindow::make_actions() {
                                [this] { write(); });
     m_eject_action = make_with(tr("&Eject"), action_icon(ActionIcon::eject), {}, [this] { eject_after_changes(); });
     m_read_again_action = make(tr("&Read again"), "view-refresh", QKeySequence::Refresh,
-                               [this] { read_drive_again(); });
+                               [this] { read_drive_again(true); });
     m_prepare_action = make_with(tr("&Prepare for player…"), action_icon(ActionIcon::prepare), {}, [this] { prepare(); });
     // The label stays in layman's words; the tooltip names the action with its technical synonym, then says what it does.
     m_prepare_action->setToolTip(
@@ -493,7 +506,7 @@ QWidget* MainWindow::make_list_page() {
     m_notice_text->setWordWrap(true);
     m_notice_text->setTextFormat(Qt::PlainText);
     auto* close = new QToolButton(m_notice);
-    close->setIcon(QIcon::fromTheme(QStringLiteral("window-close"), style()->standardIcon(QStyle::SP_DialogCloseButton)));
+    close->setIcon(themed_icon(QStringLiteral("window-close"), QStyle::SP_DialogCloseButton, this));
     close->setAutoRaise(true);
     close->setToolTip(tr("Close this message"));
     close->setAccessibleName(close->toolTip());
@@ -568,8 +581,7 @@ void MainWindow::fit_toolbar() {
     int widest = 0;
     for (const qint64 bytes : widest_sizes_bytes) {
         const QString size = size_text(bytes);
-        for (const QString& text : {tr("%1 of %2 free").arg(size, size), tr("The new files are %1 too large").arg(size),
-                                    tr("%1 free after writing").arg(size)}) {
+        for (const QString& text : space_texts(size, size)) {
             widest = std::max(widest, metrics.horizontalAdvance(text));
         }
     }
@@ -631,13 +643,12 @@ void MainWindow::update_actions() {
     m_up_action->setEnabled(m_model.can_shift(chosen, -1));
     m_down_action->setEnabled(m_model.can_shift(chosen, 1));
     // New files only are taken out of the list, with nothing to be asked; the others are deleted from the drive.
-    const bool takes_out = !chosen.empty() && !arrangement.take_out(chosen).empty();
+    const bool takes_out = !chosen.empty() && arrangement.are_new(chosen);
     // Without a button, so its icon text stays.
     m_delete_action->setText(takes_out ? tr("Take out of the &list") : tr("De&lete"));
     m_delete_action->setToolTip(tooltip_of(m_delete_action->text(), m_delete_action->shortcut()));
     m_delete_action->setEnabled(!chosen.empty() && !arrangement.delete_entries(chosen).empty());
-    m_rename_action->setEnabled(chosen.size() == 1 && !arrangement.is_trash(chosen.front()) &&
-                                !arrangement.is_deleted(chosen.front()));
+    m_rename_action->setEnabled(chosen.size() == 1 && arrangement.can_move_or_rename(chosen.front()));
     m_empty_trash_action->setEnabled(ready && arrangement.has_trash_to_empty());
     m_undo_action->setEnabled(ready && m_model.undo_stack().canUndo());
     m_redo_action->setEnabled(ready && m_model.undo_stack().canRedo());
@@ -700,22 +711,38 @@ void MainWindow::update_space() {
         m_space->clear();
         return;
     }
-    const qint64 total = m_drive.part_size;
-    const qint64 free = *m_drive.free_space;
-    const auto added = static_cast<qint64>(m_model.arrangement().bytes_to_copy(read_conversion_settings()));
-    // What goes is deleted before what comes, but for a file replaced by one of its name: the room it takes is there for
-    // the new files only once they are copied, and counts for the space left at the end alone.
-    const auto freed = static_cast<qint64>(m_model.arrangement().bytes_to_delete());
-    const auto freed_first = static_cast<qint64>(m_model.arrangement().bytes_to_delete_first());
-    QString text = tr("%1 of %2 free").arg(size_text(free), size_text(total));
-    if (added > free + freed_first) {
-        text = tr("The new files are %1 too large").arg(size_text(added - free - freed_first));
-    } else if (added > 0 || freed > 0) {
-        text = tr("%1 free after writing").arg(size_text(free + freed - added));
+    const PlanRoom room = m_model.arrangement().room(m_model.conversion_settings(), m_leftovers,
+                                                     static_cast<std::uintmax_t>(m_drive.free_space->cluster_bytes));
+    m_space->setText(space_text(m_drive, room));
+    m_space_bar->setValue(steps_of(static_cast<std::uintmax_t>(std::max<qint64>(0, m_drive.part_size - free_after(m_drive, room))),
+                                   static_cast<std::uintmax_t>(m_drive.part_size)));
+}
+
+std::array<QString, MainWindow::space_text_kinds> MainWindow::space_texts(const QString& size, const QString& of) {
+    return {tr("%1 of %2 free").arg(size, of), tr("The new files are %1 too large").arg(size),
+            tr("%1 free after writing").arg(size), tr("Too little free space to write"), tr("Too many files in the top folder")};
+}
+
+QString MainWindow::space_text(const Drive& drive, const PlanRoom& room) {
+    const FreeSpace free = drive.free_space.value_or(FreeSpace());
+    switch (room.lack(free.cluster_bytes > 0 ? static_cast<std::uintmax_t>(free.bytes / free.cluster_bytes) : 0)) {
+    case Lack::none:
+        break;
+    case Lack::slots_in_the_top:
+        return space_texts({})[too_many_files_text];
+    case Lack::for_the_files:
+        // What goes is deleted before what comes, but for a file replaced by one of its name: the room it takes is there for
+        // the new files only once they are copied, and counts for the space left at the end alone.
+        return space_texts(size_text(static_cast<qint64>(room.needed() - room.made_first()) * free.cluster_bytes -
+                                     free.bytes))[too_large_text];
+    case Lack::for_the_rescued:
+    case Lack::for_the_order:
+        return space_texts({})[no_room_text];
     }
-    m_space->setText(text);
-    m_space_bar->setValue(steps_of(static_cast<std::uintmax_t>(std::max<qint64>(0, total - free - freed + added)),
-                                   static_cast<std::uintmax_t>(total)));
+    if (changes_the_space(room)) {
+        return space_texts(size_text(std::max<qint64>(0, free_after(drive, room))))[after_writing_text];
+    }
+    return space_texts(size_text(free.bytes), size_text(drive.part_size))[free_of_all_text];
 }
 
 void MainWindow::show_message(const QIcon& icon, const QString& title, const QString& text) {
@@ -744,7 +771,7 @@ void MainWindow::offer_prepare_if_damaged(const Error& error) {
 void MainWindow::show_locked(const QString& reason) {
     // Marks the locked page drops are said to be not written.
     const bool marks_dropped = has_changes();
-    m_model.set_arrangement({});
+    set_list({}, {});
     // Why a write ended half way comes first: the reason may follow from it, as with a drive the kernel locks after it.
     QString text = m_write_failure.isEmpty() || reason.contains(m_write_failure)
                        ? reason
@@ -761,8 +788,11 @@ void MainWindow::show_locked(const QString& reason) {
 }
 
 QString MainWindow::marks_not_written_text() const {
-    return m_write_failure.isEmpty() ? tr("The marked changes were not written.")
-                                     : tr("Not everything that was marked is written.");
+    return m_write_failure.isEmpty() ? tr("The marked changes were not written.") : not_everything_written_text();
+}
+
+QString MainWindow::not_everything_written_text() {
+    return tr("Not everything that was marked is written.");
 }
 
 void MainWindow::settle_write_failure() {
@@ -858,6 +888,13 @@ void MainWindow::tell(NoticeKind kind, const QString& text) {
     box.exec();
 }
 
+bool MainWindow::goes_on(QMessageBox& question, const QString& action, QMessageBox::ButtonRole role) {
+    const QPushButton* button = question.addButton(action, role);
+    question.setDefaultButton(QMessageBox::Cancel);
+    question.exec();
+    return question.clickedButton() == button;
+}
+
 // What calls for a warning first, then the rest.
 std::optional<MainWindow::NoticePart> MainWindow::drive_warnings() const {
     QStringList texts = warnings(m_drive, m_model.arrangement());
@@ -899,7 +936,7 @@ void MainWindow::show_disks(bool shown) {
         }
         // It may have become another drive meanwhile.
         if (m_drive.kind == DriveKind::disk) {
-            m_model.set_arrangement({});
+            set_list({}, {});
         }
     }
     m_shows_disks = shown;
@@ -1008,7 +1045,7 @@ void MainWindow::update_drives() {
         // The preview's path is under the old folder.
         m_preview->stop();
         m_mount_point = now->mount_point;
-        read_drive_again();
+        read_drive_again(true);
     } else {
         update_space();
         update_actions();
@@ -1039,7 +1076,7 @@ void MainWindow::leave_drive(const QList<Drive>& list, bool waited) {
 }
 
 void MainWindow::show_ejected_elsewhere() {
-    m_tag_reader.drop();
+    drop_list_readings();
     m_background.drop();
     show_unusable(drive_icon(m_drive), tr("Ejected by another program"), ejected_elsewhere_text());
 }
@@ -1073,7 +1110,7 @@ void MainWindow::follow_medium(const Drive& now) {
         const bool lost = has_changes();
         const QString name = drive_name(m_drive);
         // Nothing of the one before is said of this one.
-        m_model.set_arrangement({});
+        set_list({}, {});
         m_notice_after_opening.clear();
         forget_writes();
         choose_drive(now.id);
@@ -1145,7 +1182,7 @@ QString MainWindow::ejected_elsewhere_text() const {
 }
 
 void MainWindow::show_no_drive() {
-    m_tag_reader.drop();
+    drop_list_readings();
     m_background.drop();
     m_drive = {};
     m_medium_in_doubt = false;
@@ -1154,7 +1191,7 @@ void MainWindow::show_no_drive() {
     m_notice_after_opening.clear();
     forget_writes();
     m_drive_box->setCurrentIndex(-1);
-    m_model.set_arrangement({});
+    set_list({}, {});
     set_state(State::no_drive);
     if (m_drives.service() == DriveService::missing) {
         show_message(warning_icon(), tr("Sticks and cards cannot be found"),
@@ -1181,7 +1218,7 @@ void MainWindow::show_no_drive() {
 }
 
 void MainWindow::wait_for_service() {
-    m_tag_reader.drop();
+    drop_list_readings();
     m_background.drop();
     show_unusable(warning_icon(), tr("Waiting for %1").arg(drive_name(m_drive)),
                   has_changes()
@@ -1195,27 +1232,42 @@ void MainWindow::wait_for_service() {
     m_waits_for_service = true;
 }
 
+QString MainWindow::written_text(const QString& name, bool ready_to_eject) {
+    return ready_to_eject ? tr("%1 is written, in the order of your list. Eject it when you are ready.").arg(name)
+                          : tr("%1 is written, in the order of your list.").arg(name);
+}
+
+QString MainWindow::written_with_notes(const QString& name, bool ready_to_eject) const {
+    return (QStringList{written_text(name, ready_to_eject)} + written_notes()).join(paragraph_break);
+}
+
+MainWindow::NoticeKind MainWindow::written_kind() const {
+    return m_not_converted.isEmpty() ? NoticeKind::information : NoticeKind::warning;
+}
+
+void MainWindow::show_written_notes() {
+    const QStringList notes = written_notes();
+    for (const QString& note : notes) {
+        show_notice(written_kind(), note);
+    }
+}
+
 void MainWindow::wait_after_write() {
-    const auto kind = m_not_converted.isEmpty() ? NoticeKind::information : NoticeKind::warning;
-    const QString left_out = m_not_converted.isEmpty() ? QString() : paragraph_break + not_converted_text();
     // The page takes the first one; the second waits for the list.
-    notice_after_opening(kind, tr("%1 is written, in the order of your list.").arg(drive_name(m_drive)) + left_out);
+    notice_after_opening(written_kind(), written_with_notes(drive_name(m_drive), false));
     wait_for_service();
     tell_written_after_opening();
 }
 
 void MainWindow::tell_written_after_opening() {
-    const auto kind = m_not_converted.isEmpty() ? NoticeKind::information : NoticeKind::warning;
-    const QString left_out = m_not_converted.isEmpty() ? QString() : paragraph_break + not_converted_text();
-    notice_after_opening(kind, tr("%1 is written, in the order of your list. Eject it when you are ready.")
-                                       .arg(drive_name(m_drive)) + left_out);
+    notice_after_opening(written_kind(), written_with_notes(drive_name(m_drive), true));
 }
 
 std::vector<std::shared_future<void>> MainWindow::end_readings() {
-    m_tag_reader.drop();
+    drop_list_readings();
     m_preview->stop();
-    // Those of a details window that is open end by themselves; a closed one has dropped its own.
-    return {m_tag_reader.ended(), m_preview->files_closed(), m_info_readers.contents.ended(), m_info_readers.cluster.ended()};
+    // That of a details window that is open ends by itself; a closed one has dropped its own.
+    return {m_tag_reader.ended(), m_leftover_reader.ended(), m_preview->files_closed(), m_info_reader.ended()};
 }
 
 void MainWindow::after_readings(std::function<void()> then) {
@@ -1239,7 +1291,7 @@ void MainWindow::choose_drive(const QString& id) {
     if (!drive) {
         return;
     }
-    m_tag_reader.drop();
+    drop_list_readings();
     m_background.drop();
     const bool another = id != m_drive.id;
     if (another) {
@@ -1260,7 +1312,7 @@ void MainWindow::choose_drive(const QString& id) {
         if (!another && has_changes()) {
             notice_after_opening(NoticeKind::information, marks_not_written_text());
         }
-        m_model.set_arrangement({});
+        set_list({}, {});
     }
     if (another) {
         forget_writes();
@@ -1300,14 +1352,14 @@ void MainWindow::drive_mounted(const QString& id, const QString& mount_point) {
     }
     m_mount_point = mount_point;
     m_background.start([this, root = path_of(mount_point)](const std::stop_token& stop, const Background::Post& post) {
-        post([this, contents = read_drive(root, stop)]() mutable {
-            if (contents && std::exchange(m_medium_in_doubt, false) && has_changes() &&
-                *contents != m_model.arrangement().seen()) {
+        post([this, reading = read_drive(root, stop)]() mutable {
+            if (reading && std::exchange(m_medium_in_doubt, false) && has_changes() &&
+                reading->contents != m_model.arrangement().seen()) {
                 const QString before = m_notice_after_opening.isEmpty() ? QString() : m_notice_after_opening + paragraph_break;
                 notice_after_opening(NoticeKind::warning, before + marks_not_written_text());
-                m_model.set_arrangement({});
+                set_list({}, {});
             }
-            use_contents(std::move(contents), has_changes());
+            use_reading(std::move(reading), has_changes());
         });
     });
 }
@@ -1334,7 +1386,7 @@ void MainWindow::drive_mount_failed(const QString& id, DriveError error) {
     update_actions();
 }
 
-void MainWindow::read_drive_again() {
+void MainWindow::read_drive_again(bool asked) {
     if (m_state != State::ready) {
         if (m_drive.state == DriveState::locked) {
             choose_drive(m_drive.id);
@@ -1345,39 +1397,92 @@ void MainWindow::read_drive_again() {
     }
     // A name that is being typed counts when the drive can hold it; the list is replaced by the reading.
     static_cast<void>(m_view->finish_editing());
-    // The preview plays on while the drive is read; a reading that differs stops it (use_contents).
-    m_background.start([this, root = path_of(m_mount_point)](const std::stop_token& stop, const Background::Post& post) {
-        post([this, contents = read_drive(root, stop)]() mutable {
-            if (m_state == State::ready && (!contents || *contents != m_model.arrangement().seen())) {
-                use_contents(std::move(contents), has_changes());
+    // The preview plays on while the drive is read; a reading that differs stops it (use_reading).
+    m_background.start([this, asked, root = path_of(m_mount_point)](const std::stop_token& stop, const Background::Post& post) {
+        post([this, asked, reading = read_drive(root, stop)]() mutable {
+            if (m_state == State::ready && (!reading || reading->contents != m_model.arrangement().seen())) {
+                use_reading(std::move(reading), has_changes());
+            } else if (m_state == State::ready) {
+                use_leftovers(std::move(reading->leftovers), asked);
             }
             emit drive_read_again();
         });
     });
 }
 
-void MainWindow::use_contents(std::expected<DriveContents, Error> contents, bool keep_changes) {
-    // A new reading of the drive stops the preview.
-    m_preview->stop();
-    if (!contents) {
-        m_tag_reader.drop();
-        if (contents.error().kind == ErrorKind::starts_computer) {
-            m_has_boot_files = true;
-            show_locked(message(contents.error()));
+void MainWindow::set_list(Arrangement arrangement, Leftovers leftovers) {
+    m_leftover_reader.drop();
+    // Neither is counted with the other's entries on the way.
+    m_leftovers = {};
+    m_model.set_arrangement(std::move(arrangement));
+    m_leftovers = leftovers;
+    m_leftovers_as_read = std::move(leftovers);
+}
+
+void MainWindow::use_leftovers(Leftovers leftovers, bool compare_anew) {
+    const bool changed = leftovers != m_leftovers_as_read;
+    if (changed) {
+        m_leftover_reader.drop();
+        m_leftovers = leftovers;
+        m_leftovers_as_read = std::move(leftovers);
+        update_space();
+    }
+    // One that was found stays while nothing changed; one that ended without a finding is tried again.
+    if (changed || compare_anew || (m_leftover_reader.has_ended() && m_leftovers == m_leftovers_as_read)) {
+        compare_leftovers();
+    }
+}
+
+void MainWindow::compare_leftovers() {
+    if (!m_leftovers_as_read.unfinished_copy) {
+        return;
+    }
+    // It can take minutes, so the titles come first.
+    m_leftover_reader.start([this, titles = m_tag_reader.ended(), root = path_of(m_mount_point), contents = m_model.arrangement().seen(),
+                             leftovers = m_leftovers_as_read](const std::stop_token& stop, const Background::Post& post) mutable {
+        titles.wait();
+        try {
+            LeftoverCopy copy(root);
+            compare_with_files(leftovers, copy, contents, stop);
+        } catch (const std::exception&) {
+            // It goes on counting as one that stays; the write tells what is wrong.
             return;
         }
-        const QString why = message(contents.error());
+        post([this, leftovers] {
+            m_leftovers = leftovers;
+            update_space();
+        });
+    });
+}
+
+void MainWindow::drop_list_readings() {
+    m_tag_reader.drop();
+    m_leftover_reader.drop();
+}
+
+void MainWindow::use_reading(std::expected<DriveReading, Error> reading, bool keep_changes) {
+    // A new reading of the drive stops the preview.
+    m_preview->stop();
+    if (!reading) {
+        drop_list_readings();
+        if (reading.error().kind == ErrorKind::starts_computer) {
+            m_has_boot_files = true;
+            show_locked(message(reading.error()));
+            return;
+        }
+        const QString why = message(reading.error());
         show_unusable(warning_icon(), left_title(),
                       m_write_failure.isEmpty() || why == m_write_failure ? why
                                                                           : m_write_failure + paragraph_break + why);
-        offer_prepare_if_damaged(contents.error());
+        offer_prepare_if_damaged(reading.error());
         return;
     }
     const QStringList open = m_view->open_folders();
     bool carried_over = true;
     QStringList dropped;
-    m_model.set_arrangement(keep_changes ? m_model.arrangement().rebased(*contents, &carried_over, &dropped)
-                                         : Arrangement(std::move(*contents)));
+    set_list(keep_changes ? m_model.arrangement().rebased(reading->contents, &carried_over, &dropped)
+                          : Arrangement(std::move(reading->contents)),
+             std::move(reading->leftovers));
     m_view->open_folders(open);
     // One notice with a fresh reading: the notice of what came of opening the drive (a failed eject, rename or
     // prepare) first, then the warnings about the drive.
@@ -1422,6 +1527,7 @@ void MainWindow::use_contents(std::expected<DriveContents, Error> contents, bool
     set_state(State::ready);
     m_view->setFocus();
     read_tags();
+    compare_leftovers();
 }
 
 // ---- Titles and track numbers ----
@@ -1453,8 +1559,22 @@ void MainWindow::read_tags() {
     m_tags_read = false;
     update_actions();
     const auto use = [this](const TagBatch& batch) {
+        bool in_format_already = false;
         for (const auto& [entry, tags] : batch) {
-            m_model.set_tags(entry, tags);
+            in_format_already = m_model.set_tags(entry, tags) || in_format_already;
+        }
+        if (in_format_already) {
+            m_model.update_marks();
+            // The count grows as more titles come; the notice says it once. One deleted meanwhile is not counted.
+            const std::map<AudioFormat, int> songs = m_model.arrangement().converted_already();
+            if (!songs.empty()) {
+                const QString told = std::exchange(m_told_converted_already, left_as_they_are_text(converted_already_texts(songs)));
+                m_notice_parts.removeIf([&told](const NoticePart& part) { return part.text == told; });
+                show_notice_parts({{.about = NoticeAbout::converting,
+                                    .kind = NoticeKind::information,
+                                    .text = m_told_converted_already}},
+                                  true);
+            }
         }
         // A converted song's size is estimated by its length.
         update_space();
@@ -1581,8 +1701,7 @@ void MainWindow::tell_not_added(const QStringList& notices) {
 void MainWindow::use_incoming(const Incoming& incoming, int folder, int row, QStringList notices) {
     auto policy = DuplicatePolicy::leave_out;
     const int duplicates = m_model.arrangement().count_duplicates(incoming, folder);
-    const quint64 list = m_model.list_number();
-    const QString drive = m_drive.id;
+    const AskedAbout asked = asked_about();
     if (duplicates > 0) {
         QMessageBox question(QMessageBox::Question, windowTitle(),
                              tr("%n of these are in the list already, by their names.", nullptr, duplicates),
@@ -1597,11 +1716,7 @@ void MainWindow::use_incoming(const Incoming& incoming, int folder, int row, QSt
             return;
         }
     }
-    if (m_drive.id != drive) {
-        return;
-    }
-    if (m_state != State::ready || m_model.list_number() != list) {
-        tell_not_added(notices);
+    if (!still_asked_about(asked, [this, &notices] { tell_not_added(notices); })) {
         return;
     }
     m_model.add(incoming, folder, row, policy);
@@ -1629,38 +1744,47 @@ std::pair<int, int> MainWindow::place_to_add() const {
     if (chosen.empty()) {
         return {top_entry, -1};
     }
-    // Nothing comes to a place that is to be deleted.
-    if (m_model.arrangement().is_deleted(chosen.back())) {
+    const Arrangement& arrangement = m_model.arrangement();
+    const int last = chosen.back();
+    if (arrangement.takes_entries(last)) {
+        return {last, -1};
+    }
+    // Nor does anything come beside what is to be deleted, as its folder may go too.
+    if (arrangement.is_deleted(last)) {
         return {top_entry, -1};
     }
-    const PlannedEntry& last = m_model.arrangement().entry(chosen.back());
-    // Nothing comes to the trash, nor to a folder another drive is mounted on.
-    if (last.folder && !m_model.arrangement().is_trash(chosen.back()) && !m_model.arrangement().is_other_drive(chosen.back())) {
-        return {chosen.back(), -1};
+    return {arrangement.entry(last).parent, m_model.index_of(last).row() + 1};
+}
+
+MainWindow::AskedAbout MainWindow::asked_about() const {
+    return {.drive = m_drive.id, .list = m_model.list_number()};
+}
+
+bool MainWindow::still_asked_about(const AskedAbout& asked, const std::function<void()>& tell_list_changed) {
+    // The stick may have been swapped for another while the question was open.
+    if (m_drive.id != asked.drive) {
+        return false;
     }
-    return {last.parent, m_model.index_of(chosen.back()).row() + 1};
+    if (m_state != State::ready || m_model.list_number() != asked.list) {
+        tell_list_changed();
+        return false;
+    }
+    return true;
 }
 
 void MainWindow::add_files() {
-    const QString drive = m_drive.id;
-    const quint64 list = m_model.list_number();
-    add_chosen(QFileDialog::getOpenFileNames(this, tr("Add files")), drive, list);
+    const AskedAbout asked = asked_about();
+    add_chosen(QFileDialog::getOpenFileNames(this, tr("Add files")), asked);
 }
 
 void MainWindow::add_folder() {
-    const QString drive = m_drive.id;
-    const quint64 list = m_model.list_number();
+    const AskedAbout asked = asked_about();
     const QString name = QFileDialog::getExistingDirectory(this, tr("Add folder"));
-    add_chosen(name.isEmpty() ? QStringList() : QStringList{name}, drive, list);
+    add_chosen(name.isEmpty() ? QStringList() : QStringList{name}, asked);
 }
 
-void MainWindow::add_chosen(const QStringList& names, const QString& drive, quint64 list) {
-    // The stick may have been swapped for another while the question was open.
-    if (names.isEmpty() || m_drive.id != drive) {
-        return;
-    }
-    if (m_state != State::ready || m_model.list_number() != list) {
-        tell_not_added({});
+void MainWindow::add_chosen(const QStringList& names, const AskedAbout& asked) {
+    if (names.isEmpty() || !still_asked_about(asked, [this] { tell_not_added({}); })) {
         return;
     }
     const auto [folder, row] = place_to_add();
@@ -1669,10 +1793,7 @@ void MainWindow::add_chosen(const QStringList& names, const QString& drive, quin
 
 int MainWindow::folder_to_sort() const {
     const std::vector<int> chosen = m_state == State::ready ? m_view->chosen_entries() : std::vector<int>();
-    const bool one_folder = chosen.size() == 1 && m_model.arrangement().entry(chosen.front()).folder &&
-                            !m_model.arrangement().is_trash(chosen.front()) &&
-                            !m_model.arrangement().is_deleted(chosen.front());
-    return one_folder ? chosen.front() : top_entry;
+    return chosen.size() == 1 && m_model.arrangement().can_sort(chosen.front()) ? chosen.front() : top_entry;
 }
 
 void MainWindow::sort(SortKey key) {
@@ -1722,7 +1843,7 @@ void MainWindow::convert(AudioFormat target) {
     const Arrangement::Converted converted = m_model.convert(m_view->chosen_entries(), target);
     QStringList left_out;
     if (converted.same_format > 0) {
-        left_out.append(tr("%n audio file(s) in %1 already", nullptr, converted.same_format).arg(audio_format_name(target)));
+        left_out = converted_already_texts({{target, converted.same_format}});
     }
     if (converted.not_audio > 0) {
         left_out.append(tr("%n file(s) that are not audio", nullptr, converted.not_audio));
@@ -1736,17 +1857,39 @@ void MainWindow::convert(AudioFormat target) {
         renew_notice(NoticeAbout::converting);
         return;
     }
-    show_notice(NoticeKind::information, tr("Not converted: %1.").arg(left_out.join(tr("; "))),
-                NoticeAbout::converting);
+    show_notice(NoticeKind::information, left_as_they_are_text(left_out), NoticeAbout::converting);
+}
+
+QStringList MainWindow::converted_already_texts(const std::map<AudioFormat, int>& songs) {
+    QStringList texts;
+    for (const auto& [format, count] : songs) {
+        texts.append(tr("%n audio file(s) in %1 already", nullptr, count).arg(audio_format_name(format)));
+    }
+    return texts;
+}
+
+QString MainWindow::left_as_they_are_text(const QStringList& reasons) {
+    return tr("Not converted: %1.").arg(reasons.join(tr("; ")));
+}
+
+void MainWindow::use_conversion_settings(const ConversionSettings& settings) {
+    m_model.set_conversion_settings(settings);
+    // The converted files' sizes are estimated by the settings.
+    update_space();
 }
 
 void MainWindow::edit_conversion_settings() {
-    ConversionDialog dialog(read_conversion_settings(), this);
+    // Read as it opens, so that "Use" does not write away what another window saved. The window goes by it from then on,
+    // also after Cancel, so that the dialog never shows other settings than the next write converts by. While it is at
+    // work it keeps its own: a write that runs goes on by those it began with.
+    const ConversionSettings saved = read_conversion_settings();
+    if (!is_working()) {
+        use_conversion_settings(saved);
+    }
+    ConversionDialog dialog(saved, this);
     if (dialog.exec() == QDialog::Accepted) {
         save_conversion_settings(dialog.settings());
-        m_model.set_conversion_settings(dialog.settings());
-        // The converted files' sizes are estimated by the settings.
-        update_space();
+        use_conversion_settings(dialog.settings());
     }
 }
 
@@ -1787,29 +1930,27 @@ void MainWindow::write() {
         if (deletes) {
             question.setDetailedText(deletions_list().join(u'\n'));
         }
-        const QPushButton* write = question.addButton(deletes ? tr("Delete and write") : tr("Write"),
-                                                      QMessageBox::AcceptRole);
-        question.setDefaultButton(QMessageBox::Cancel);
-        const QString drive = m_drive.id;
-        const quint64 list = m_model.list_number();
-        question.exec();
-        if (question.clickedButton() != write || m_drive.id != drive) {
-            return;
-        }
-        if (m_state != State::ready || m_model.list_number() != list) {
+        const AskedAbout asked = asked_about();
+        const auto tell_list_changed = [this] {
             tell_with_list({tr("The list was read again meanwhile, so nothing was written. Look it over before you press "
                                "“Write” again.")},
                            NoticeAbout::other);
+        };
+        if (!goes_on(question, deletes ? tr("Delete and write") : tr("Write"), QMessageBox::AcceptRole) ||
+            !still_asked_about(asked, tell_list_changed)) {
             return;
         }
     }
     hide_notice();
     m_write_began = false;
+    // The notice of them went, and may have come behind the question.
+    m_left_as_they_are = m_model.arrangement().converted_already();
     // Stays so when the drive goes and the write's end is never looked at.
     m_after_write = AfterWrite::close;
     set_state(State::writing);
     m_background.start([this, readings = end_readings(), root = path_of(m_mount_point), seen = m_model.arrangement().seen(),
-                        plan = m_model.arrangement().write_plan(read_conversion_settings())](const std::stop_token& stop, const Background::Post& post) {
+                        plan = m_model.arrangement().write_plan(m_model.conversion_settings())](
+                           const std::stop_token& stop, const Background::Post& post) {
         // Nothing else reads the drive while it is written.
         std::ranges::for_each(readings, &std::shared_future<void>::wait);
         auto last_report = std::chrono::steady_clock::time_point();
@@ -1896,6 +2037,9 @@ void MainWindow::use_write_result(const std::expected<WriteCounts, Error>& resul
         for (const std::string& name : result->not_converted) {
             m_not_converted.append(QFile::decodeName(name.c_str()));
         }
+        for (const auto& [format, count] : result->converted_already) {
+            m_left_as_they_are[format] += count;
+        }
         // Re-read the drive so the model no longer shows unwritten marks: Eject must not ask about them,
         // and a second Write must not fail against the stale seen state.
         read_back_after_write(std::nullopt);
@@ -1913,7 +2057,7 @@ void MainWindow::use_write_result(const std::expected<WriteCounts, Error>& resul
         m_wrote = false;
         m_drive_failed = is_fault_of_drive(told.kind);
         // Stopped by the user, there is no fault to tell and nothing to try again.
-        m_write_failure = error.kind == ErrorKind::cancelled ? tr("Not everything that was marked is written.") : message(told);
+        m_write_failure = error.kind == ErrorKind::cancelled ? not_everything_written_text() : message(told);
     }
     if (error.kind == ErrorKind::cancelled) {
         show_notice(NoticeKind::information, stopped_text());
@@ -1925,6 +2069,8 @@ void MainWindow::use_write_result(const std::expected<WriteCounts, Error>& resul
     } else {
         show_notice(NoticeKind::warning, message(told));
     }
+    // What it left as it was; no audio file is named as left out of a write that ended early.
+    show_written_notes();
     // Still at work until the list is as the drive is, so nothing else starts or is asked meanwhile.
     read_back_after_write(told);
 }
@@ -1935,38 +2081,35 @@ void MainWindow::read_back_after_write(const std::optional<Error>& write_error) 
     set_state(State::writing);
     m_stop->setEnabled(false);
     m_background.start([this, root = path_of(m_mount_point), write_error](const std::stop_token&, const Background::Post& post) {
-        post([this, write_error, contents = read_drive(root)]() mutable {
+        post([this, write_error, reading = read_drive(root)]() mutable {
             const QString id = m_drive.id;
             const QString name = drive_name(m_drive);
-            const bool read_back = contents.has_value();
+            const bool read_back = reading.has_value();
             if (!read_back) {
-                read_back_failed(write_error, contents.error());
+                read_back_failed(write_error, reading.error());
             } else if (write_error) {
                 set_state(State::ready);
                 m_drives.refresh();
                 if (find_drive(m_drive.id)) {
-                    use_contents(std::move(contents), true);
+                    use_reading(std::move(reading), true);
                 }
             } else {
                 // The write is on the drive, so its marks are not unwritten any more: clear them before the list
                 // is refreshed, that a drive taken out in between is not reported as holding unwritten marks.
                 const QStringList open = m_view->open_folders();
-                m_model.set_arrangement({});
+                set_list({}, {});
                 set_state(State::ready);
                 // refresh() reads asynchronously, so the state stays ready here; the list may have lost the drive.
                 m_drives.refresh();
                 const bool there = find_drive(id).has_value();
                 if (there) {
-                    use_contents(std::move(contents), false);
+                    use_reading(std::move(reading), false);
                     m_view->open_folders(open);
                 }
                 // The notice is only for a drive that is still there and was read back; another page may be shown now.
                 if (there && m_drive.id == id) {
-                    show_notice(NoticeKind::information,
-                                tr("%1 is written, in the order of your list. Eject it when you are ready.").arg(name));
-                    if (!m_not_converted.isEmpty()) {
-                        show_notice(NoticeKind::warning, not_converted_text());
-                    }
+                    show_notice(NoticeKind::information, written_text(name, true));
+                    show_written_notes();
                 }
             }
             m_notice_appends = false;
@@ -2013,22 +2156,30 @@ QString MainWindow::not_converted_text() const {
     return tr("These could not be converted, so they were left out: %1").arg(names_text(m_not_converted));
 }
 
+QStringList MainWindow::written_notes() const {
+    QStringList notes;
+    if (!m_left_as_they_are.empty()) {
+        notes.append(left_as_they_are_text(converted_already_texts(m_left_as_they_are)));
+    }
+    if (!m_not_converted.isEmpty()) {
+        notes.append(not_converted_text());
+    }
+    return notes;
+}
+
 void MainWindow::read_back_failed(const std::optional<Error>& write_error, const Error& read_error) {
     const QString name = drive_name(m_drive);
     const QString read_text = message(read_error);
     const QString write_text = write_error ? message(*write_error) : QString();
     // The write's outcome first, then why the drive could not be read: after a write that went through, the user
     // must still learn that the files are on it.
-    QString outcome = write_error ? write_text : tr("%1 is written, in the order of your list.").arg(name);
-    if (!write_error && !m_not_converted.isEmpty()) {
-        outcome += paragraph_break + not_converted_text();
-    }
+    const QString outcome = write_error ? write_text : written_with_notes(name, false);
     const QString text = outcome == read_text ? read_text : outcome + paragraph_break + read_text;
     // A written drive's marks are not unwritten: clear them, and stop a preview that holds the drive.
     if (!write_error) {
-        m_model.set_arrangement({});
+        set_list({}, {});
         m_preview->stop();
-        m_tag_reader.drop();
+        drop_list_readings();
     }
     if (read_error.kind == ErrorKind::starts_computer) {
         // The locked page clears the marks, so a close is not asked about them.
@@ -2043,26 +2194,13 @@ void MainWindow::read_back_failed(const std::optional<Error>& write_error, const
 }
 
 QString MainWindow::deletions_text() const {
-    const Arrangement& arrangement = m_model.arrangement();
-    int files = 0;
-    int folders = 0;
-    for (const int root : arrangement.deletions()) {
-        std::vector<int> waiting{root};
-        while (!waiting.empty()) {
-            const int next = waiting.back();
-            waiting.pop_back();
-            if (arrangement.entry(next).on_drive != no_entry) {
-                ++(arrangement.entry(next).folder ? folders : files);
-            }
-            std::ranges::copy(arrangement.children(next), std::back_inserter(waiting));
-        }
-    }
+    const Arrangement::DeletedCounts counts = m_model.arrangement().deleted_counts();
     QStringList parts;
-    if (files > 0) {
-        parts.append(tr("%n file(s)", nullptr, files));
+    if (counts.files > 0) {
+        parts.append(tr("%n file(s)", nullptr, counts.files));
     }
-    if (folders > 0) {
-        parts.append(tr("%n folder(s)", nullptr, folders));
+    if (counts.folders > 0) {
+        parts.append(tr("%n folder(s)", nullptr, counts.folders));
     }
     return tr("These will be deleted from the stick or card for good, without going to a trash: %1.")
         .arg(parts.join(tr(" and ")));
@@ -2100,10 +2238,7 @@ bool MainWindow::may_drop_changes(const QString& question) {
     QMessageBox box(QMessageBox::Question, windowTitle(), tr("The changes are only marked, not written yet."),
                     QMessageBox::Cancel, this);
     box.setInformativeText(question);
-    const QPushButton* drop = box.addButton(tr("Do not write them"), QMessageBox::DestructiveRole);
-    box.setDefaultButton(QMessageBox::Cancel);
-    box.exec();
-    return box.clickedButton() == drop;
+    return goes_on(box, tr("Do not write them"), QMessageBox::DestructiveRole);
 }
 
 void MainWindow::eject_after_changes() {
@@ -2116,7 +2251,7 @@ void MainWindow::eject_after_changes() {
         if (has_changes()) {
             m_wrote = false;
             settle_write_failure();
-            m_model.set_arrangement({});
+            set_list({}, {});
         }
         eject();
     }
@@ -2139,21 +2274,24 @@ void MainWindow::eject_and_close() {
     eject();
 }
 
+void MainWindow::show_done(const QIcon& icon, const QString& title, const QString& text) {
+    forget_writes();
+    set_list({}, {});
+    set_state(State::done);
+    show_message(icon, title, text);
+    update_drives();
+}
+
 void MainWindow::drive_ejected(const QString& id) {
     if (id != m_drive.id || m_state != State::ejecting) {
         return;
     }
     hide_notice();
     const QString name = drive_name(m_drive);
-    const QString outcome = m_wrote                     ? tr("%1 is written, in the order of your list.").arg(name)
+    const QString outcome = m_wrote                     ? written_text(name, false)
                             : m_write_failure.isEmpty() ? tr("%1 is ejected.").arg(name)
                                                         : tr("%1 is ejected.").arg(name) + paragraph_break + m_write_failure;
-    forget_writes();
-    m_model.set_arrangement({});
-    set_state(State::done);
-    show_message(QIcon::fromTheme(QStringLiteral("dialog-ok"), style()->standardIcon(QStyle::SP_DialogApplyButton)),
-                 tr("Safe to unplug"), outcome);
-    update_drives();
+    show_done(themed_icon(QStringLiteral("dialog-ok"), QStyle::SP_DialogApplyButton, this), tr("Safe to unplug"), outcome);
     if (m_close_after_work) {
         close();
     }
@@ -2169,12 +2307,7 @@ void MainWindow::drive_eject_failed(const QString& id, DriveError error) {
                                                      : m_write_failure + paragraph_break;
     const QString text = what + eject_error_text(error);
     if (!find_drive(id)) {
-        // As after an eject: it stays shown until a drive is plugged in or chosen.
-        forget_writes();
-        m_model.set_arrangement({});
-        set_state(State::done);
-        show_message(warning_icon(), tr("Not ejected"), text);
-        update_drives();
+        show_done(warning_icon(), tr("Not ejected"), text);
         // A drive that is gone needs no eject: a window closed during the work closes now.
         if (close_after) {
             close();
@@ -2247,7 +2380,7 @@ void MainWindow::ask_to_prepare(const std::optional<HeldFiles>& held, const std:
         if (now != held) {
             ask_to_prepare(now, preparation);
         } else {
-            m_model.set_arrangement({});
+            set_list({}, {});
             forget_writes();
             hide_notice();
             set_state(State::preparing);
@@ -2261,13 +2394,7 @@ void MainWindow::drive_prepared(const QString& id) {
     if (id != m_drive.id || m_state != State::preparing) {
         return;
     }
-    notice_after_opening(NoticeKind::information,
-                         tr("It is prepared for the player. Drag files and folders into the list."));
-    choose_drive(id);
-    update_drives();
-    if (m_close_after_work) {
-        close();
-    }
+    drive_work_done(id, tr("It is prepared for the player. Drag files and folders into the list."));
 }
 
 void MainWindow::drive_prepare_failed(const QString& id, DriveError error) {
@@ -2277,14 +2404,21 @@ void MainWindow::drive_prepare_failed(const QString& id, DriveError error) {
     drive_work_failed(id, tr("Not prepared"), prepare_error_text(error));
 }
 
+// What preparing and renaming share: the drive is opened anew, and the outcome shows beside its list.
+void MainWindow::drive_work_done(const QString& id, const QString& text) {
+    notice_after_opening(NoticeKind::information, text);
+    choose_drive(id);
+    update_drives();
+    if (m_close_after_work) {
+        close();
+    }
+}
+
 // What preparing and renaming share: the work on the drive ended with an error, and the drive is still there or not.
 void MainWindow::drive_work_failed(const QString& id, const QString& not_done, const QString& text) {
     m_close_after_work = false;
     if (!find_drive(id)) {
-        forget_writes();
-        set_state(State::done);
-        show_message(warning_icon(), not_done, text);
-        update_drives();
+        show_done(warning_icon(), not_done, text);
         return;
     }
     notice_after_opening(NoticeKind::warning, text);
@@ -2329,7 +2463,7 @@ void MainWindow::rename_drive() {
         return;
     }
     settle_write_failure();
-    m_model.set_arrangement({});
+    set_list({}, {});
     hide_notice();
     set_state(State::renaming);
     show_message(drive_icon(seen), tr("Renaming %1…").arg(drive_name(seen)), {});
@@ -2340,12 +2474,7 @@ void MainWindow::drive_renamed(const QString& id) {
     if (id != m_drive.id || m_state != State::renaming) {
         return;
     }
-    notice_after_opening(NoticeKind::information, tr("It is renamed. Its files are as they were."));
-    choose_drive(id);
-    update_drives();
-    if (m_close_after_work) {
-        close();
-    }
+    drive_work_done(id, tr("It is renamed. Its files are as they were."));
 }
 
 void MainWindow::drive_rename_failed(const QString& id, DriveError error) {
@@ -2372,10 +2501,7 @@ void MainWindow::closeEvent(QCloseEvent* event) {
                                  tr("The stick or card is being written. Stop writing? What is written so far "
                                     "stays on it; the window shows the rest still marked."),
                                  QMessageBox::Cancel, this);
-            const QPushButton* stop = question.addButton(tr("Stop"), QMessageBox::AcceptRole);
-            question.setDefaultButton(QMessageBox::Cancel);
-            question.exec();
-            if (question.clickedButton() != stop) {
+            if (!goes_on(question, tr("Stop"), QMessageBox::AcceptRole)) {
                 return;
             }
         }
@@ -2416,7 +2542,7 @@ void MainWindow::closeEvent(QCloseEvent* event) {
     }
     // What is still on its way asks and opens nothing behind the closed window.
     disconnect(&m_drives, nullptr, this, nullptr);
-    m_tag_reader.drop();
+    drop_list_readings();
     m_background.drop();
     QSettings().setValue(geometry_key, saveGeometry());
     event->accept();
@@ -2434,7 +2560,7 @@ void MainWindow::changeEvent(QEvent* event) {
     }
     // Other programs may have changed the drive while the user was there.
     if (event->type() == QEvent::ActivationChange && isActiveWindow() && m_state == State::ready && !has_changes()) {
-        read_drive_again();
+        read_drive_again(false);
     }
     // An audio preview does not follow the window to another program: it pauses when the window loses focus, and
     // Play goes on from there.
@@ -2453,7 +2579,7 @@ void MainWindow::show_info() {
     if (!can_show_info(list) || !drive) {
         return;
     }
-    InfoDialog dialog({.drive = *drive, .details = m_drives.details(drive->id)}, m_info_readers, this);
+    InfoDialog dialog({.drive = *drive, .details = m_drives.details(drive->id)}, m_info_reader, this);
     // It tells what is true now: the free space comes late, and a drive pulled out or another chosen ends it.
     connect(&m_drives, &DriveSource::changed, &dialog, [this, &dialog, id = drive->id] {
         const auto now = find_drive(id);

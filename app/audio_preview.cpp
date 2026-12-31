@@ -4,6 +4,7 @@
 
 #include "drive_texts.h"
 #include "preview_file.h"
+#include "theme_icon.h"
 
 #include <QAudioOutput>
 #include <QtAudio>
@@ -38,17 +39,6 @@ constexpr float default_volume = 1.0F;
 constexpr int decoder_log_level = 16;
 // The fields of a /proc/self/maps line before the path: address, rights, offset, device, inode.
 constexpr int maps_fields_before_path = 5;
-
-// The theme's icon for the name, or the style's own drawing when the theme holds none: Adwaita without the legacy
-// icons has only the symbolic variants of these names, which fromTheme(name) does not find, and the buttons would be
-// blank.
-QIcon themed_media_icon(const QString& name, QStyle::StandardPixmap fallback, const QWidget* widget) {
-    QIcon icon = QIcon::fromTheme(name);
-    if (icon.isNull()) {
-        icon = widget->style()->standardIcon(fallback, nullptr, widget);
-    }
-    return icon;
-}
 
 // The slider's value of a linear volume: the slider is logarithmic in loudness, so the change is spread over the
 // whole way (Qt's own advice); the setting keeps the linear volume.
@@ -148,14 +138,14 @@ protected:
 AudioPreviewBar::AudioPreviewBar(QWidget* parent)
     : QWidget(parent),
 
-      m_play(new QPushButton(themed_media_icon(QStringLiteral("media-playback-start"), QStyle::SP_MediaPlay, this),
+      m_play(new QPushButton(themed_icon(QStringLiteral("media-playback-start"), QStyle::SP_MediaPlay, this),
                              {}, this)),
-      m_rewind(new QPushButton(themed_media_icon(QStringLiteral("media-skip-backward"), QStyle::SP_MediaSkipBackward,
+      m_rewind(new QPushButton(themed_icon(QStringLiteral("media-skip-backward"), QStyle::SP_MediaSkipBackward,
                                                  this),
                                {}, this)),
       m_position(new ClickSlider(this)),
       m_volume(new ClickSlider(this)),
-      m_mute(new QPushButton(themed_media_icon(QStringLiteral("audio-volume-high"), QStyle::SP_MediaVolume, this),
+      m_mute(new QPushButton(themed_icon(QStringLiteral("audio-volume-high"), QStyle::SP_MediaVolume, this),
                              {}, this)),
       m_title(new QLabel(this)),
       m_message(new QLabel(this)) {
@@ -436,7 +426,7 @@ void AudioPreviewBar::seek_to(int value) {
 
 void AudioPreviewBar::update_play_button() {
     const bool playing = playback_state() == QMediaPlayer::PlayingState;
-    m_play->setIcon(themed_media_icon(playing ? QStringLiteral("media-playback-pause")
+    m_play->setIcon(themed_icon(playing ? QStringLiteral("media-playback-pause")
                                              : QStringLiteral("media-playback-start"),
                                       playing ? QStyle::SP_MediaPause : QStyle::SP_MediaPlay, this));
     const QString name = playing ? tr("Pause") : tr("Play");
@@ -446,7 +436,7 @@ void AudioPreviewBar::update_play_button() {
 
 void AudioPreviewBar::update_mute_button() {
     const bool muted = m_volume_before_mute.has_value();
-    m_mute->setIcon(themed_media_icon(muted ? QStringLiteral("audio-volume-muted")
+    m_mute->setIcon(themed_icon(muted ? QStringLiteral("audio-volume-muted")
                                            : QStringLiteral("audio-volume-high"),
                                      muted ? QStyle::SP_MediaVolumeMuted : QStyle::SP_MediaVolume, this));
     const QString name = muted ? tr("Unmute") : tr("Mute");

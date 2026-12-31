@@ -6,6 +6,7 @@
 
 #include "preparation.h"
 
+class QGridLayout;
 class QLabel;
 class QLineEdit;
 class QString;
@@ -22,5 +23,12 @@ inline constexpr int question_width_characters = 60;
 // The field a drive's name is typed in: it takes only what the file system can hold and makes the rest of the text so
 // while it is typed, by the rules in drives/preparation.h.
 [[nodiscard]] QLineEdit* make_label_edit(FileSystemKind file_system, QWidget* parent);
+
+// A row below the question's others: what it is about, and the text beside it.
+void add_row(QGridLayout* rows, const QString& what, const QString& text, QWidget* parent);
+// The row of the name the drive has, or that it has none.
+void add_name_now_row(QGridLayout* rows, const QString& name, QWidget* parent);
+// The row of the new name: the field of make_label_edit() and, beside it, how much the file system lets it hold.
+void add_new_name_row(QGridLayout* rows, QLineEdit* edit, FileSystemKind file_system, QWidget* parent);
 
 } // namespace tidystick

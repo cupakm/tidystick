@@ -1,0 +1,14 @@
+// SPDX-FileCopyrightText: 2026 Marek Cupak
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// Generated from i18n/languages.txt.
+#pragma once
+
+#include <array>
+
+namespace tidystick {
+
+// The codes of the languages of the program's texts, English first.
+inline constexpr std::array languages{@tidystick_languages_list@};
+
+} // namespace tidystick

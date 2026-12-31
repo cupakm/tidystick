@@ -8,6 +8,7 @@
 #include "drive_names.h"
 #include "leftover_copy.h"
 #include "open_file.h"
+#include "plan_room.h"
 #include "pull_safe.h"
 #include "set_order.h"
 
@@ -43,14 +44,8 @@ namespace fs = std::filesystem;
 constexpr std::size_t copy_chunk_bytes = std::size_t{1} << 20U;
 // How much may wait in memory: the progress then follows the drive, and a stop takes effect soon.
 constexpr std::uintmax_t most_bytes_in_memory = std::uintmax_t{8} << 20U;
-// FAT's file size has 32 bits.
-constexpr std::uintmax_t largest_fat_file = 0xffffffffU;
-// The lowest bit rate of music and speech, 6 kbit/s (Opus: RFC 6716, 1): only near silence takes less.
-constexpr std::uintmax_t least_song_bytes_a_second = 750;
 // The names a song left out of its conversion tries for its own: "a.flac", then "a (2).flac" up to this.
-constexpr int most_name_copies = 99;
-// The copy folder holds two names.
-constexpr std::uintmax_t clusters_of_the_copy_folder = 1;
+constexpr std::size_t most_name_copies = 99;
 // What a rescued file takes beside its content: a folder of its own in the rescue folder, and a longer one it comes back to.
 constexpr std::uintmax_t folder_clusters_of_a_rescued_file = 2;
 // The rescue folder itself, and a plug's.
@@ -79,7 +74,7 @@ public:
             m_listed_in_top.push_back(seen(entry).name);
         }
         list_wanted();
-        find_sharers();
+        find_leftovers();
         check_other_drives();
         sort_out_deletions();
         // The boot files first, so that a name that would make one is refused as that, not as a name the drive
@@ -94,17 +89,17 @@ public:
     WriteCounts write() {
         report(WritePhase::moving);
         remove_worthless_copies(m_root, m_listed_in_top);
-        if (m_leftover && !m_leftover_stays && leftover_goes_first()) {
+        if (m_leftover && !m_leftover_stays && m_fate.goes_first) {
             // Nothing that is kept is on its clusters, but for old files that a rescue folder holds. Nothing is written until
             // it is gone.
             const LeftoverCopy& leftover = *m_leftover;
             remove_old_ones_of_the_rescued();
-            delete_entries(taken_from_first_deletions([this](int on_drive) { return std::ranges::contains(m_sharers, on_drive); }));
+            delete_entries(taken_from_first_deletions([this](int on_drive) { return shares_clusters(on_drive); }));
             remove_leftover(leftover);
         }
-        if (!m_rescued.empty()) {
+        if (!m_leftovers.rescued.empty()) {
             // What of the deletions makes room for the rescued files.
-            delete_entries(taken_from_first_deletions([this](int on_drive) { return goes_before_the_rescued(on_drive); }));
+            delete_entries(taken_from_first_deletions([this](int on_drive) { return goes_before_the_rescued(m_seen, m_leftovers, on_drive); }));
         }
         finish_the_rescue();
         // As they are on the drive, not as they are wanted: a folder before what comes back in it.
@@ -122,15 +117,15 @@ public:
             rescue_sharers(leftover);
         }
         // What nothing that is copied or moved comes to replace.
-        delete_entries(m_delete_first);
+        delete_entries(m_deletions.first);
         arrange();
         // Running out of space while the files are copied is about the files, wherever the call that found it was.
         try {
             copy_files();
             remove_copy_folder();
-            if (!m_delete_after.empty()) {
+            if (!m_deletions.after.empty()) {
                 // A file is deleted for its replacement only once that is on the drive, not in the system's memory.
-                write_back();
+                flush_drive(m_root);
             }
         } catch (const std::system_error& error) {
             if (error.code() != std::errc::no_space_on_device) {
@@ -139,7 +134,7 @@ public:
             throw Refusal({ErrorKind::no_space_for_files});
         }
         m_deleting_late = true;
-        delete_entries(m_delete_after);
+        delete_entries(m_deletions.after);
         bring_parked_back();
         order_folders();
         read_back();
@@ -179,6 +174,7 @@ private:
         fs::path source;
         std::uintmax_t bytes = 0;
         Conversion conversion;
+        AudioTags about;
     };
 
     [[nodiscard]] const PlannedEntry& planned(int entry) const { return m_plan.at(static_cast<std::size_t>(entry)); }
@@ -188,12 +184,6 @@ private:
 
     void report(WritePhase phase, std::string name = {}) const {
         m_report({phase, m_bytes_done, m_bytes_total, std::move(name)});
-    }
-
-    void stop_if_asked() const {
-        if (m_stop.stop_requested()) {
-            throw Refusal({ErrorKind::cancelled});
-        }
     }
 
     // Every song to convert is made whole in a folder of the computer before anything on the drive changes, so that the
@@ -241,7 +231,6 @@ private:
                              .source = std::move(source),
                              .bytes = unknown ? 0 : bytes,
                              .conversion = *wanted.conversion});
-            m_bytes_total += songs.back().bytes;
         }
         if (songs.empty()) {
             return;
@@ -253,11 +242,18 @@ private:
         for (const SongToConvert& song : songs) {
             check_new_song(song);
         }
+        songs = leave_out_converted_ones(std::move(songs));
+        if (songs.empty()) {
+            return;
+        }
+        for (const SongToConvert& song : songs) {
+            m_bytes_total += song.bytes;
+        }
         const ConversionFolder& folder = m_conversions.emplace();
         check_computer_space(songs, folder);
         for (std::size_t at = 0; at < songs.size(); ++at) {
             const SongToConvert& song = songs[at];
-            stop_if_asked();
+            stop_if_asked(m_stop);
             report(WritePhase::converting, song.source.filename().string());
             const fs::path output =
                 folder.path() / (std::to_string(at) + QFile::encodeName(conversion_ending(song.conversion.target)).toStdString());
@@ -270,7 +266,7 @@ private:
             case Converted::failed:
                 // It may have gone meanwhile.
                 check_new_song(song);
-                m_counts.not_converted.push_back(leave_out(song.entry, song.parent, song.source.filename().string()));
+                m_counts.not_converted.push_back(leave_out(song));
                 break;
             case Converted::stopped:
                 throw Refusal({ErrorKind::cancelled});
@@ -301,7 +297,7 @@ private:
     }
 
     // All converted songs wait there at once. Their sizes are estimates: a disk that runs full all the same ends the write
-    // when it does. They go by the length a song states, which can be far too long: a song's size bounds it, and before the
+    // when it does. They go by the length a song states, which can be too long within its size's bound as well: before the
     // write is refused the frames of the MP3s are counted.
     void check_computer_space(const std::vector<SongToConvert>& songs, const ConversionFolder& folder) const {
         const std::optional<std::uintmax_t> room = folder.free_bytes();
@@ -311,17 +307,15 @@ private:
         const auto needed = [&](bool by_frames) {
             std::uintmax_t bytes = 0;
             for (const SongToConvert& song : songs) {
-                stop_if_asked();
-                AudioTags about = read_audio_tags(song.source).value_or(AudioTags{});
-                if (about.length) {
-                    const std::chrono::seconds longest(song.bytes / least_song_bytes_a_second + 1);
-                    about.length = std::min(*about.length, longest);
-                    if (const auto counted = by_frames ? read_sound_length(song.source, m_stop) : std::nullopt) {
+                stop_if_asked(m_stop);
+                AudioTags about = song.about;
+                if (about.length && by_frames) {
+                    if (const auto counted = read_sound_length(song.source, m_stop)) {
                         about.length = std::min(*about.length, std::chrono::ceil<std::chrono::seconds>(*counted));
                     }
-                    stop_if_asked();
+                    stop_if_asked(m_stop);
                 }
-                bytes += estimated_size(song.conversion, about, song.bytes);
+                bytes += likely_size(song.conversion, about, song.bytes);
             }
             return bytes;
         };
@@ -330,64 +324,72 @@ private:
         }
     }
 
-    // The name the song is known by after the write: the original's where it stays, else `source_name`.
-    std::string leave_out(int song, int parent, std::string source_name) {
+    // The list may have marked a song before it had read what that holds: one that is in the format already is written as it
+    // is, never encoded once more. The others, with what they hold.
+    std::vector<SongToConvert> leave_out_converted_ones(std::vector<SongToConvert> songs) {
+        std::vector<SongToConvert> to_convert;
+        for (SongToConvert& song : songs) {
+            stop_if_asked(m_stop);
+            song.about = read_audio_tags(song.source).value_or(AudioTags{});
+            if (!is_converted_already(song.about, song.conversion.target)) {
+                to_convert.push_back(std::move(song));
+                continue;
+            }
+            ++m_counts.converted_already[song.conversion.target];
+            PlannedEntry& wanted = changeable(song.entry);
+            wanted.conversion.reset();
+            if (wanted.replaces != no_entry) {
+                keep_original(song.entry, song.parent, wanted.name);
+            }
+        }
+        return to_convert;
+    }
+
+    // The file of the drive that the song was to replace stays, in the song's place.
+    void keep_original(int song, int parent, std::string name) {
         PlannedEntry& wanted = changeable(song);
-        std::vector<int>& siblings = changeable(parent).children;
-        const auto at = std::ranges::find(siblings, song);
-        if (wanted.replaces == no_entry) {
-            siblings.erase(at);
-        } else {
-            PlannedEntry& original = changeable(wanted.replaces);
-            original.deleted = false;
-            original.parent = parent;
-            original.name = free_name(parent, song, fs::path(wanted.name).stem().string(),
-                                      fs::path(seen(original.on_drive).name).extension().string());
-            *at = wanted.replaces;
-            source_name = original.name;
-        }
+        PlannedEntry& original = changeable(wanted.replaces);
+        original.deleted = false;
+        original.parent = parent;
+        original.name = std::move(name);
+        std::ranges::replace(changeable(parent).children, song, wanted.replaces);
         wanted.parent = no_entry;
-        return source_name;
     }
 
-    // The converted name's stem with the original's own ending; where the folder holds that name already (a new file
-    // took the name the conversion freed) or the drive cannot hold it, the first of "stem (2)", "stem (3)" and on that is
-    // free, its stem cut where it is too long. None of them: the write is refused by that name, before anything on the
-    // drive changed.
-    [[nodiscard]] std::string free_name(int parent, int song, const std::string& stem, const std::string& ending) const {
+    // The name the song is known by after the write: the original's where it stays, else its source's.
+    std::string leave_out(const SongToConvert& song) {
+        PlannedEntry& wanted = changeable(song.entry);
+        if (wanted.replaces == no_entry) {
+            std::erase(changeable(song.parent).children, song.entry);
+            wanted.parent = no_entry;
+            return song.source.filename().string();
+        }
+        const PlannedEntry& original = planned(wanted.replaces);
+        keep_original(song.entry, song.parent, free_name(song, seen(original.on_drive).name));
+        return original.name;
+    }
+
+    // The first of the song's names that the folder does not hold (a new file may have taken the one the conversion freed) and
+    // the drive can. None of them: the write is refused by the first, before anything on the drive changed.
+    [[nodiscard]] std::string free_name(const SongToConvert& song, const std::string& original) const {
         std::set<QString> taken;
-        for (const int sibling : planned(parent).children) {
-            if (sibling != song) {
-                taken.insert(key_of(planned(sibling).name));
+        for (const int sibling : planned(song.parent).children) {
+            if (sibling != song.entry) {
+                taken.insert(name_key(planned(sibling).name));
             }
         }
-        const std::string first = stem + ending;
-        int tries = 0;
-        const auto is_taken = [&](const QString& name) {
-            const bool fits = !taken.contains(name_key(name)) && fault_in(name, place_of(parent, false)) == NameFault::none;
-            // A stem that is at fault itself stays so under every number.
-            if (!fits && ++tries == most_name_copies) {
-                throw Refusal({ErrorKind::same_names, first});
-            }
-            return !fits;
-        };
-        return QFile::encodeName(tidystick::free_name(QFile::decodeName(first.c_str()), false, is_taken)).toStdString();
+        const std::vector<QString> names = names_left_out(planned(song.entry).name, song.conversion.target, original);
+        const auto free = std::ranges::find_if(names, [&](const QString& name) {
+            return !taken.contains(name_key(name)) && fault_in(name, place_in(m_plan, song.parent, false)) == NameFault::none;
+        });
+        if (free == names.end()) {
+            throw Refusal({ErrorKind::same_names, QFile::encodeName(names.front()).toStdString()});
+        }
+        return QFile::encodeName(*free).toStdString();
     }
 
-    // Every folder before what is in it.
     void list_wanted() {
-        m_wanted.push_back(top_entry);
-        std::set<int> listed{top_entry};
-        std::size_t next = 0;
-        while (next < m_wanted.size()) {
-            const std::vector<int>& children = planned(m_wanted[next++]).children;
-            for (const int child : children) {
-                if (!listed.insert(child).second) {
-                    throw std::logic_error("the plan hangs an entry on itself");
-                }
-                m_wanted.push_back(child);
-            }
-        }
+        m_wanted = hung_entries(m_plan);
         m_locations.resize(m_plan.size());
         // Where the entries of the drive are now: those that stay or move, and those that go.
         std::vector<int> on_drive_now;
@@ -426,63 +428,13 @@ private:
         }
     }
 
-    // Which marked entries go before anything else is written, and which only when what replaces them is in place:
-    // those a new entry takes the name of, what lies in them, and the folders that something is still to leave.
     void sort_out_deletions() {
-        std::set<std::pair<int, QString>> new_names;
-        for (const int folder : m_wanted) {
-            for (const int entry : planned(folder).children) {
-                if (planned(entry).on_drive == no_entry) {
-                    new_names.emplace(folder, key_of(planned(entry).name));
-                }
-            }
-        }
-        std::vector<bool> goes(m_seen.entries.size());
-        for (const auto& [on_drive, entry] : m_entry_of_seen) {
-            goes[static_cast<std::size_t>(on_drive)] = planned(entry).deleted;
-        }
-        // A file of the drive that a converted song replaces goes once that is whole on the drive, and the folders it
-        // is in that go with it are still needed until then.
-        std::vector<bool> replaced(m_seen.entries.size());
-        for (const int entry : m_wanted) {
-            if (planned(entry).replaces != no_entry) {
-                replaced[static_cast<std::size_t>(planned(planned(entry).replaces).on_drive)] = true;
-            }
-        }
-        // The folders come before what is in them: a name taken by one holds for what is in it.
-        std::vector<bool> late(m_seen.entries.size());
-        std::vector<bool> holds_kept(m_seen.entries.size());
-        for (std::size_t on_drive = 0; on_drive < m_seen.entries.size(); ++on_drive) {
-            const int parent = seen(static_cast<int>(on_drive)).parent;
-            if (!goes[on_drive]) {
-                for (int up = parent; up != no_entry && goes[static_cast<std::size_t>(up)]; up = seen(up).parent) {
-                    holds_kept[static_cast<std::size_t>(up)] = true;
-                }
-                continue;
-            }
-            const int entry = m_entry_of_seen.at(static_cast<int>(on_drive));
-            late[on_drive] = replaced[on_drive] ||
-                             (goes[static_cast<std::size_t>(parent)]
-                                  ? late[static_cast<std::size_t>(parent)]
-                                  : new_names.contains({location(entry).parent, key_of(location(entry).name)}));
-            if (replaced[on_drive]) {
-                for (int up = parent; up != no_entry && goes[static_cast<std::size_t>(up)]; up = seen(up).parent) {
-                    holds_kept[static_cast<std::size_t>(up)] = true;
-                }
-            }
-        }
-        // Children before the folders they are in.
-        for (std::size_t on_drive = m_seen.entries.size(); on_drive-- > 0;) {
-            if (!goes[on_drive]) {
-                continue;
-            }
-            const int entry = m_entry_of_seen.at(static_cast<int>(on_drive));
-            if (late[on_drive] || holds_kept[on_drive]) {
-                m_delete_after.push_back(static_cast<int>(on_drive));
-                m_present_names.emplace(location(entry).parent, key_of(location(entry).name));
-            } else {
-                m_delete_first.push_back(static_cast<int>(on_drive));
-            }
+        m_deletions = sorted_deletions(m_seen, m_plan);
+        m_fate = fate_of_unfinished_copy(m_seen, m_deletions, m_leftovers);
+        m_leftover_stays = m_fate.stays;
+        for (const int on_drive : m_deletions.after) {
+            const int entry = m_entry_of_seen.at(on_drive);
+            m_present_names.emplace(location(entry).parent, name_key(location(entry).name));
         }
     }
 
@@ -520,27 +472,16 @@ private:
                 const bool stays = is_in_place(entry);
                 // A new or renamed entry must be a name the drive can hold at all.
                 if (!stays &&
-                    fault_in(QFile::decodeName(name.c_str()), place_of(folder, planned(entry).folder)) !=
+                    fault_in(QFile::decodeName(name.c_str()), place_in(m_plan, folder, planned(entry).folder)) !=
                         NameFault::none) {
                     throw std::logic_error("the plan names an entry the drive cannot hold");
                 }
-                const auto [other, is_new] = stays_of_name.emplace(key_of(name), stays);
+                const auto [other, is_new] = stays_of_name.emplace(name_key(name), stays);
                 if (!is_new && !(stays && other->second)) {
                     throw Refusal({ErrorKind::same_names, name});
                 }
             }
         }
-    }
-
-    // Where an entry of the plan stands, for the drive's rules of a name: the names from the top folder down to
-    // the folder it is in.
-    [[nodiscard]] Place place_of(int folder, bool is_folder) const {
-        Place place;
-        place.folder = is_folder;
-        for (int at = folder; at != top_entry; at = planned(at).parent) {
-            place.path.prepend(QFile::decodeName(planned(at).name.c_str()));
-        }
-        return place;
     }
 
     // The drive would be locked from then on, an interrupted run's work folders still on it. That counts for every place
@@ -627,89 +568,39 @@ private:
             m_file_sizes.push_back(size);
             m_bytes_total += size;
         }
-        if (!m_file_sizes.empty() || !m_rescued.empty()) {
+        if (!m_file_sizes.empty() || !m_leftovers.rescued.empty()) {
             m_copies.check_name();
         }
     }
 
-    // The files of the drive that may be on the clusters of TIDYSTK.TMP, as a pull under 1.2.4 or before left it. One that a
-    // rescue folder holds is safe there.
-    void find_sharers() {
-        for (std::size_t entry = 0; entry < m_seen.entries.size(); ++entry) {
-            if (!seen(static_cast<int>(entry)).folder && is_rescued(m_seen, static_cast<int>(entry))) {
-                m_rescued.push_back(static_cast<int>(entry));
-                m_bytes_total += seen(static_cast<int>(entry)).size;
-            }
+    void find_leftovers() {
+        m_leftovers = leftovers_on(m_root, m_seen);
+        if (m_leftovers.unfinished_copy) {
+            compare_with_files(m_leftovers, m_leftover.emplace(m_root), m_seen, m_stop);
         }
-        if (!is_unfinished_copy(m_root / unfinished_copy)) {
-            return;
+        for (const int on_drive : m_leftovers.rescued | std::views::keys) {
+            m_bytes_total += seen(on_drive).size;
         }
-        m_leftover.emplace(m_root);
-        std::vector<int> others;
-        for (std::size_t entry = 0; entry < m_seen.entries.size(); ++entry) {
-            if (!seen(static_cast<int>(entry)).folder && !std::ranges::contains(m_rescued, static_cast<int>(entry))) {
-                others.push_back(static_cast<int>(entry));
-            }
-        }
-        const LeftoverCopy::Sharers found = m_leftover->sharers(m_seen, others, m_stop);
-        m_sharers = found.files;
-        m_leftover_stays = found.stays || std::ranges::any_of(found.unreadable, [this](int on_drive) {
-            return !planned(m_entry_of_seen.at(on_drive)).deleted;
-        });
     }
+
+    // The files that may be on the clusters of TIDYSTK.TMP.
+    [[nodiscard]] std::span<const int> sharers() const {
+        return m_leftovers.unfinished_copy ? std::span<const int>(m_leftovers.unfinished_copy->sharers) : std::span<const int>();
+    }
+    [[nodiscard]] bool shares_clusters(int on_drive) const { return std::ranges::contains(sharers(), on_drive); }
 
     [[nodiscard]] bool goes_before_the_rescue(int on_drive) const {
-        return !seen(on_drive).folder && !std::ranges::contains(m_sharers, on_drive);
-    }
-
-    [[nodiscard]] bool goes_before_the_rescued(int on_drive) const {
-        return !seen(on_drive).folder && !is_rescued(m_seen, on_drive) && !is_beside_a_work_folder(on_drive);
-    }
-
-    // What waits in the work folder was listed under a name that is free beside this one: it comes back under that name only
-    // while this one is there.
-    [[nodiscard]] bool is_beside_a_work_folder(int on_drive) const {
-        return has_work_folder(m_root / readable_path_of(m_seen, seen(on_drive).parent));
-    }
-
-    // Before all else: every file on its clusters is deleted with it.
-    [[nodiscard]] bool leftover_goes_first() const {
-        return sharers_to_rescue().empty() &&
-               std::ranges::none_of(m_sharers, [this](int on_drive) { return is_beside_a_work_folder(on_drive); });
+        return !seen(on_drive).folder && !shares_clusters(on_drive);
     }
 
     std::vector<int> taken_from_first_deletions(const std::function<bool(int)>& goes_now) {
-        const auto others = std::ranges::stable_partition(m_delete_first, goes_now).begin();
-        std::vector<int> now(m_delete_first.begin(), others);
-        m_delete_first.erase(m_delete_first.begin(), others);
+        const auto others = std::ranges::stable_partition(m_deletions.first, goes_now).begin();
+        std::vector<int> now(m_deletions.first.begin(), others);
+        m_deletions.first.erase(m_deletions.first.begin(), others);
         return now;
     }
 
-    // Those that nothing takes the place of go together with TIDYSTK.TMP.
-    [[nodiscard]] std::vector<int> sharers_to_rescue() const {
-        std::vector<int> files;
-        std::ranges::copy_if(m_sharers, std::back_inserter(files),
-                             [this](int on_drive) { return !std::ranges::contains(m_delete_first, on_drive); });
-        return files;
-    }
-
-    [[nodiscard]] bool is_in_place(int entry) const {
-        const PlannedEntry& wanted = planned(entry);
-        return wanted.on_drive != no_entry && seen(wanted.on_drive).name == wanted.name &&
-               (entry == top_entry || seen(wanted.on_drive).parent == planned(wanted.parent).on_drive);
-    }
-
-    // Of the entries of the top folder that stay there until the new ones come.
-    [[nodiscard]] Names names_on_drive_in_the_top() const {
-        Names names;
-        for (const int entry : seen(top_entry).children) {
-            // Gone before anything arrives.
-            if (!std::ranges::contains(m_delete_first, entry)) {
-                names.push_back(seen(entry).name);
-            }
-        }
-        return names;
-    }
+    [[nodiscard]] bool is_in_place(int entry) const { return tidystick::is_in_place(m_seen, m_plan, entry); }
 
     // The files, the folders that get longer, and what setting the order of any folder then takes.
     void check_space() {
@@ -718,142 +609,48 @@ private:
             throw last_error("statvfs");
         }
         const std::uintmax_t cluster = system.f_frsize;
-        std::uintmax_t for_files = 0;
-        for (const std::uintmax_t size : m_file_sizes) {
-            for_files += (size + cluster - 1) / cluster;
+        const PlanRoom room = room_of(m_seen, m_plan, m_deletions, m_file_sizes, m_leftovers, cluster);
+        switch (room.lack(system.f_bavail)) {
+        case Lack::none:
+            break;
+        case Lack::slots_in_the_top:
+            throw Refusal({ErrorKind::too_many_files});
+        case Lack::for_the_rescued:
+        case Lack::for_the_files:
+            throw Refusal({ErrorKind::no_space_for_files});
+        case Lack::for_the_order:
+            throw Refusal({ErrorKind::no_space_to_order});
         }
-        // What is deleted first makes room for the rest.
-        std::uintmax_t freed = 0;
-        for (const int on_drive : m_delete_first) {
-            freed += seen(on_drive).folder ? 0 : (seen(on_drive).size + cluster - 1) / cluster;
-        }
-        std::uintmax_t for_order = 0;
-        for (const int folder : m_wanted) {
-            if (!planned(folder).folder || keeps_its_order(folder)) {
-                continue;
-            }
-            const bool grows = planned(folder).on_drive == no_entry || has_arrivals(folder);
-            const std::uintmax_t clusters = clusters_to_order(names_of(folder), cluster);
-            for_files += grows ? clusters : 0;
-            for_order = std::max(for_order, clusters);
-            if (folder == top_entry) {
-                check_top_folder();
-            }
-        }
-        // Every copy goes through the copy folder in the top folder, whatever folder it is for: a FAT16 top folder that
-        // is full refuses it only once the moves and first deletions have run, so it is checked here, with one more
-        // slot for that folder.
-        if (!m_file_sizes.empty()) {
-            check_fixed_slots(m_root, names_of(top_entry), slots_of_ours());
-        }
-        for_files += m_file_sizes.empty() ? 0 : clusters_of_the_copy_folder;
-        const auto clusters_of = [cluster](std::uintmax_t bytes) { return (bytes + cluster - 1) / cluster; };
-        // What an interrupted run left goes before all.
-        std::uintmax_t available = system.f_bavail + clusters_of_worthless_copies(m_root, cluster);
-        const bool leftover_makes_room = m_leftover && !m_leftover_stays && m_sharers.empty();
-        available += leftover_makes_room ? clusters_of(m_leftover->size()) : 0;
-        check_space_for_the_rescued(available, clusters_of);
-        if (m_leftover && !m_leftover_stays && !m_sharers.empty()) {
-            // The rescued files stand beside the old ones for a while. TIDYSTK.TMP makes no room: its clusters are those of
-            // some of them.
+        if (m_leftover && !m_leftover_stays && !sharers().empty()) {
+            // The rescued files stand beside the old ones for a while.
             std::uintmax_t needed = clusters_of_the_copy_folder + clusters_of_the_rescue_folders;
-            for (const int on_drive : sharers_to_rescue()) {
-                needed += clusters_of(seen(on_drive).size) + folder_clusters_of_a_rescued_file;
+            for (const int on_drive : m_fate.to_rescue) {
+                needed += clusters_of(seen(on_drive).size, cluster) + folder_clusters_of_a_rescued_file;
             }
             std::uintmax_t freed_before = 0;
-            for (const int on_drive : m_delete_first) {
-                freed_before += goes_before_the_rescue(on_drive) ? clusters_of(seen(on_drive).size) : 0;
+            for (const int on_drive : m_deletions.first) {
+                freed_before += goes_before_the_rescue(on_drive) ? clusters_of(seen(on_drive).size, cluster) : 0;
             }
             // What an interrupted run rescued comes back before: onto its clusters, it may be, and with the bytes they had, so
             // that nothing tells. The next run looks again.
-            const bool can_be_rescued = available + freed_before >= needed && m_copies.can_have_its_name();
-            m_leftover_stays = (!m_rescued.empty() && !leftover_goes_first()) || (!sharers_to_rescue().empty() && !can_be_rescued);
+            // Then their folders are ordered too.
+            const PlanRoom room_after = room_of(m_seen, m_plan, m_deletions, m_file_sizes, once_rescued(m_seen, m_leftovers), cluster);
+            const bool can_be_rescued = room_after.lack(system.f_bavail) == Lack::none &&
+                                        system.f_bavail + room.left_behind + freed_before >= room.with_those_not_found(needed) && m_copies.can_have_its_name();
+            m_leftover_stays = (!m_leftovers.rescued.empty() && !m_fate.goes_first) || (!m_fate.to_rescue.empty() && !can_be_rescued);
         }
         if (!m_leftover_stays) {
-            for (const int on_drive : sharers_to_rescue()) {
+            for (const int on_drive : m_fate.to_rescue) {
                 m_bytes_total += bytes_of_a_rescue(on_drive);
             }
         }
-        if (available + freed < for_files + for_order) {
-            throw Refusal({m_file_sizes.empty() ? ErrorKind::no_space_to_order : ErrorKind::no_space_for_files});
-        }
     }
 
-    // One after the other comes back, and then its rescued one goes.
-    void check_space_for_the_rescued(std::uintmax_t available, const std::function<std::uintmax_t(std::uintmax_t)>& clusters_of) const {
-        for (const int on_drive : m_delete_first) {
-            // On clusters of TIDYSTK.TMP it makes no room to count on.
-            available += goes_before_the_rescued(on_drive) && !std::ranges::contains(m_sharers, on_drive) ? clusters_of(seen(on_drive).size) : 0;
-        }
-        std::uintmax_t largest = 0;
-        for (const int on_drive : m_rescued) {
-            const std::uintmax_t clusters = clusters_of(seen(on_drive).size);
-            largest = std::max(largest, clusters);
-            // An old one at its place goes before. Beside TIDYSTK.TMP it makes no room of its own.
-            const fs::path place = place_of_rescued(on_drive);
-            available += !m_leftover && gives_way_to(place, m_root / readable_path_of(m_seen, on_drive)) ? clusters_of(fs::file_size(place)) : 0;
-        }
-        if (!m_rescued.empty() && available < largest + clusters_of_the_copy_folder) {
-            throw Refusal({ErrorKind::no_space_for_files});
-        }
-    }
-
-    [[nodiscard]] bool has_arrivals(int folder) const {
-        return std::ranges::any_of(planned(folder).children, [this](int entry) { return !is_in_place(entry); });
-    }
-
-    // Nothing comes, and what stays follows each other as it does now: no order is set there.
     [[nodiscard]] bool keeps_its_order(int folder) const {
-        if (planned(folder).on_drive == no_entry || has_arrivals(folder)) {
-            return false;
-        }
-        // A rescued file may come back to another place in its folder.
-        const auto is_in_it = [&](int file) { return seen(file).parent == planned(folder).on_drive; };
-        if (std::ranges::any_of(m_sharers, is_in_it) || std::ranges::any_of(m_rescued, is_in_it)) {
-            return false;
-        }
-        // An interrupted run may have left a work folder in it: what is in it now is not the seen order.
-        if (has_work_folder(path_of_seen(planned(folder).on_drive))) {
-            return false;
-        }
-        std::vector<int> wanted;
-        std::ranges::transform(planned(folder).children, std::back_inserter(wanted),
-                               [this](int entry) { return planned(entry).on_drive; });
-        std::vector<int> staying = seen(planned(folder).on_drive).children;
-        const std::set<int> stays(wanted.begin(), wanted.end());
-        std::erase_if(staying, [&stays](int entry) { return !stays.contains(entry); });
-        return wanted == staying;
+        return tidystick::keeps_its_order(m_seen, m_plan, folder, once_rescued(m_seen, m_leftovers).out_of_order);
     }
 
-    // Beside the entries of the plan: the copy folder while files are copied, and TIDYSTK.TMP where it stays.
-    [[nodiscard]] std::uintmax_t slots_of_ours() const {
-        return (m_file_sizes.empty() ? 0 : slots_of_a_name_of_ours) + (m_leftover ? slots_of_a_name_of_ours : 0);
-    }
-
-    // Entries come before others have left: for a while there may be all of them, and those of ours.
-    void check_top_folder() const {
-        // TIDYSTK.TMP may stay for want of room for a rescue, which shows only once deletions have run.
-        const bool leftover_may_stay = m_leftover && (m_leftover_stays || !leftover_goes_first());
-        check_fixed_slots(m_root, names_of(top_entry), leftover_may_stay ? slots_of_a_name_of_ours : 0);
-        if (!has_arrivals(top_entry)) {
-            return;
-        }
-        Names names = names_on_drive_in_the_top();
-        for (const int entry : planned(top_entry).children) {
-            if (!is_in_place(entry)) {
-                names.push_back(planned(entry).name);
-            }
-        }
-        check_fixed_slots(m_root, names, slots_of_ours());
-    }
-
-    [[nodiscard]] Names names_of(int folder) const {
-        Names names;
-        for (const int entry : planned(folder).children) {
-            names.push_back(planned(entry).name);
-        }
-        return names;
-    }
+    [[nodiscard]] Names names_of(int folder) const { return tidystick::names_of(m_plan, folder); }
 
     [[nodiscard]] fs::path path_of_seen(int on_drive) const {
         const fs::path inner = path_of(m_seen, on_drive);
@@ -877,13 +674,13 @@ private:
         std::multiset<std::pair<int, QString>> taken;
         for (const int entry : m_wanted) {
             if (entry != top_entry && location(entry).exists) {
-                taken.emplace(location(entry).parent, key_of(location(entry).name));
+                taken.emplace(location(entry).parent, name_key(location(entry).name));
             }
         }
         for (const int entry : m_wanted) {
             // A stop with entries parked would leave them in a work folder: only while none waits there.
             if (m_parked_in.empty()) {
-                stop_if_asked();
+                stop_if_asked(m_stop);
             }
             const PlannedEntry& wanted = planned(entry);
             const Location now = location(entry);
@@ -891,8 +688,8 @@ private:
                 continue;
             }
             const fs::path from = now.exists ? path_now(entry) : fs::path();
-            const bool parked = taken.contains({wanted.parent, key_of(wanted.name)}) ||
-                                m_present_names.contains({wanted.parent, key_of(wanted.name)});
+            const bool parked = taken.contains({wanted.parent, name_key(wanted.name)}) ||
+                                m_present_names.contains({wanted.parent, name_key(wanted.name)});
             if (parked) {
                 make_work_folder(path_now(wanted.parent), first_work_folder);
                 m_parked_in.insert(wanted.parent);
@@ -900,35 +697,45 @@ private:
             location(entry) = {.exists = true, .parent = wanted.parent, .name = wanted.name, .parked = parked};
             if (now.exists) {
                 move_entry(from, path_now(entry));
-                taken.erase(taken.find({now.parent, key_of(now.name)}));
+                taken.erase(taken.find({now.parent, name_key(now.name)}));
             } else if (!make_folder(path_now(entry))) {
                 throw Refusal({ErrorKind::changed});
             }
             if (!parked) {
-                taken.emplace(wanted.parent, key_of(wanted.name));
+                taken.emplace(wanted.parent, name_key(wanted.name));
             }
         }
         // The moves are on the drive before anything else renames: a pull here finds them whole, not half a rename.
-        write_back();
+        flush_drive(m_root);
         // What is to go still holds names that these wait for.
-        if (m_delete_after.empty()) {
+        if (m_deletions.after.empty()) {
             bring_parked_back();
         }
     }
 
-    static QString key_of(const std::string& name) { return name_key(QFile::decodeName(name.c_str())); }
-
     // A new entry that waits for the old one of its name to go is a copy, and its source is still there: it is made again
     // by the next run, where it would come back as "name (2)" and be copied twice.
     void remove_parked_copies() {
+        // Off the drive before what waits beside them is renamed.
+        Removals removals;
         for (const int folder : m_parked_in) {
             for (const int entry : planned(folder).children) {
                 if (location(entry).parked && is_new_throughout(entry)) {
-                    std::error_code ignored;
-                    fs::remove_all(path_now(entry), ignored);
+                    try {
+                        remove_parked_copy(entry, removals);
+                    } catch (const std::exception&) { // NOLINT(bugprone-empty-catch): it stays in the work folder, for the next run to find
+                    }
                     location(entry).exists = false;
                 }
             }
+        }
+    }
+
+    void remove_parked_copy(int entry, Removals& removals) {
+        const fs::path path = path_now(entry);
+        const bool folder = planned(entry).folder;
+        if (!folder || remove_all_in(path, removals)) {
+            removals.remove(path, folder);
         }
     }
 
@@ -1008,21 +815,11 @@ private:
         }
     }
 
-    // Where a rescued file belongs before anything is brought back.
-    [[nodiscard]] fs::path place_of_rescued(int on_drive) const {
-        fs::path inner = seen(on_drive).name;
-        int folder = seen(on_drive).parent;
-        for (; folder != top_entry && is_rescued(m_seen, folder); folder = seen(folder).parent) {
-            inner = fs::path(seen(folder).name) / inner;
-        }
-        return m_root / readable_path_of(m_seen, folder) / inner;
-    }
-
     // The old files may still be in their places, on clusters that TIDYSTK.TMP holds too: they go, as the rescued ones are
     // whole.
     void remove_old_ones_of_the_rescued() {
-        for (const int on_drive : m_rescued) {
-            const fs::path place = place_of_rescued(on_drive);
+        for (const int on_drive : m_leftovers.rescued | std::views::keys) {
+            const fs::path place = m_root / place_of_rescued(m_seen, on_drive);
             struct stat status{};
             if (lstat(place.c_str(), &status) != 0) {
                 continue;
@@ -1038,7 +835,7 @@ private:
     void remove_leftover(const LeftoverCopy& leftover) {
         leftover.remove();
         m_leftover.reset();
-        write_back();
+        flush_drive(m_root);
         // Where a removed file had the same clusters they are freed twice, which Linux takes on exFAT; on FAT it makes the
         // drive read-only until it is plugged in again. Everything on it is whole.
         struct statvfs system{};
@@ -1060,8 +857,8 @@ private:
                 continue;
             }
             if (!seen(on_drive).folder) {
-                bring_rescued_back(on_drive, m_root / readable_path_of(m_seen, on_drive), place_of_rescued(on_drive));
-            } else if (!make_folder(place_of_rescued(on_drive))) {
+                bring_rescued_back(on_drive, m_root / readable_path_of(m_seen, on_drive), m_root / place_of_rescued(m_seen, on_drive));
+            } else if (!make_folder(m_root / place_of_rescued(m_seen, on_drive))) {
                 throw Refusal({ErrorKind::changed});
             }
         }
@@ -1069,7 +866,7 @@ private:
             folder.remove();
         }
         remove_copy_folder();
-        write_back();
+        flush_drive(m_root);
     }
 
     // By a copy, not by a rename: no pull leaves it under two names on the same clusters, or under none.
@@ -1077,7 +874,7 @@ private:
         m_copies.make();
         copy_whole(rescued, m_copies.file(), seen(on_drive).name);
         m_copies.hand_over(place);
-        write_back();
+        flush_drive(m_root);
         struct stat status{};
         if (lstat(place.c_str(), &status) != 0) {
             throw last_error("stat");
@@ -1100,7 +897,7 @@ private:
     // rescue folder before the first old one goes, and nothing is written from then on until TIDYSTK.TMP is gone: some of its
     // clusters are free by then. Where they cannot be rescued TIDYSTK.TMP stays, which harms nothing.
     void rescue_sharers(LeftoverCopy& leftover) {
-        const std::vector<int> files = sharers_to_rescue();
+        const std::vector<int>& files = m_fate.to_rescue;
         std::optional<RescueFolder> rescue;
         // What came back until now may have come to its clusters, and is none of those found on them: the next run looks again.
         m_leftover_stays = leftover.is_written_over();
@@ -1114,7 +911,7 @@ private:
             }
             return;
         }
-        for (const int on_drive : m_sharers) {
+        for (const int on_drive : sharers()) {
             if (!is_as_seen(on_drive)) {
                 throw Refusal({ErrorKind::changed});
             }
@@ -1125,9 +922,9 @@ private:
         {
             // Their names go before TIDYSTK.TMP: what a pull leaves of them holds clusters that are not free.
             Removals removals;
-            for (const int on_drive : m_sharers) {
+            for (const int on_drive : sharers()) {
                 removals.remove(path_of_seen(on_drive), false);
-                if (std::erase(m_delete_first, on_drive) > 0) {
+                if (std::erase(m_deletions.first, on_drive) > 0) {
                     location(m_entry_of_seen.at(on_drive)).exists = false;
                     ++m_counts.entries_deleted;
                 }
@@ -1143,7 +940,7 @@ private:
             }
             rescue->remove();
             remove_copy_folder();
-            write_back();
+            flush_drive(m_root);
         }
     }
 
@@ -1165,17 +962,17 @@ private:
                     folder.make_folders_for(path_of(m_seen, on_drive));
                     fill(folder.path() / path_of(m_seen, on_drive), seen(on_drive).size, trial);
                 }
-                write_back();
+                flush_drive(m_root);
                 if (leftover.is_written_over()) {
                     fill(folder.path() / unfinished_copy, leftover.size(), trial);
-                    write_back();
+                    flush_drive(m_root);
                     static_cast<void>(leftover.is_written_over());
                     continue;
                 }
                 for (const int on_drive : files) {
                     copy_whole(path_of_seen(on_drive), folder.path() / path_of(m_seen, on_drive), seen(on_drive).name, 0);
                 }
-                write_back();
+                flush_drive(m_root);
                 return folder;
             }
         } catch (const Refusal& refusal) {
@@ -1209,7 +1006,7 @@ private:
             chunk += text;
         }
         for (std::uintmax_t left = size; left > 0;) {
-            stop_if_asked();
+            stop_if_asked(m_stop);
             report(WritePhase::copying, path.filename().string());
             const std::size_t count = std::min<std::uintmax_t>(left, chunk.size());
             write_all(file, std::span(chunk).first(count), path.filename().string());
@@ -1225,7 +1022,7 @@ private:
         m_copies.make();
         copy_whole(wanted.source, m_copies.file(), wanted.name);
         // The name may be that of an entry that goes once everything is copied.
-        const bool parked = m_present_names.contains({wanted.parent, key_of(wanted.name)});
+        const bool parked = m_present_names.contains({wanted.parent, name_key(wanted.name)});
         if (parked) {
             make_work_folder(path_now(wanted.parent), first_work_folder);
             m_parked_in.insert(wanted.parent);
@@ -1266,7 +1063,7 @@ private:
         std::vector<char> chunk(copy_chunk_bytes);
         std::uintmax_t copied = 0;
         while (true) {
-            stop_if_asked();
+            stop_if_asked(m_stop);
             report(WritePhase::copying, name);
             const ssize_t count = read(source.get(), chunk.data(), chunk.size());
             if (count == 0) {
@@ -1303,13 +1100,6 @@ private:
         }
     }
 
-    void write_back() const {
-        const OpenFile folder(m_root, O_RDONLY | O_DIRECTORY);
-        if (!folder.is_open() || syncfs(folder.get()) != 0) {
-            throw last_error("write back");
-        }
-    }
-
     static void write_all(const OpenFile& target, std::span<const char> bytes, const std::string& name) {
         while (!bytes.empty()) {
             const ssize_t count = ::write(target.get(), bytes.data(), bytes.size());
@@ -1331,7 +1121,7 @@ private:
         for (const int entry : on_drive) {
             // A stop would leave the new names in a work folder, for the next run to find: only when none waits.
             if (m_parked_in.empty()) {
-                stop_if_asked();
+                stop_if_asked(m_stop);
             }
             report(WritePhase::deleting, seen(entry).name);
             delete_entry(entry, removals);
@@ -1383,7 +1173,7 @@ private:
             if (!planned(entry).folder || device_of(path_now(entry)) != m_seen.device) {
                 continue;
             }
-            stop_if_asked();
+            stop_if_asked(m_stop);
             report(WritePhase::ordering);
             const Names wanted = names_to_set(entry);
             if (names_to_order(path_now(entry)) != wanted) {
@@ -1422,10 +1212,6 @@ private:
     std::optional<LeftoverCopy> m_leftover;
     // It is not removed by this run.
     bool m_leftover_stays = false;
-    // The files that may be on its clusters, and those that an interrupted run left in a rescue folder, by their places on
-    // the drive.
-    std::vector<int> m_sharers;
-    std::vector<int> m_rescued;
     // Of the files that were copied anew, which may be others than the drive had: by their places on the drive.
     std::map<int, std::int64_t> m_dates_of_copies;
     // Every entry that an interrupted run left in a work folder is in its place.
@@ -1435,9 +1221,11 @@ private:
     bool m_deleting_late = false;
     // The entries of the drive by their place in the plan, those that go as well.
     std::map<int, int> m_entry_of_seen;
-    // The entries to delete by their place on the drive: those that nothing replaces, and the others.
-    std::vector<int> m_delete_first;
-    std::vector<int> m_delete_after;
+    // The entries that are still to be deleted.
+    Deletions m_deletions;
+    // What the first deletions were before any of them ran decides the fate of TIDYSTK.TMP.
+    UnfinishedCopyFate m_fate;
+    Leftovers m_leftovers;
     // The names of those that are deleted last, in the folder (by its place in the plan) that they are in.
     std::set<std::pair<int, QString>> m_present_names;
     std::uintmax_t m_bytes_done = 0;
@@ -1449,6 +1237,26 @@ private:
 };
 
 } // namespace
+
+std::vector<QString> names_left_out(const std::string& copy, AudioFormat target, const std::string& original) {
+    QString first = QFile::decodeName(copy.c_str());
+    const QString own_ending = ending_of(QFile::decodeName(original.c_str()));
+    // A name typed with the song's own ending gets no second one.
+    for (const QString& ending : {conversion_ending(target), own_ending}) {
+        if (first.size() > ending.size() && first.endsWith(ending, Qt::CaseInsensitive)) {
+            first.chop(ending.size());
+            break;
+        }
+    }
+    first += own_ending;
+    std::vector<QString> names;
+    // All of them are taken but the last.
+    static_cast<void>(free_name(first, false, [&names](const QString& name) {
+        names.push_back(name);
+        return names.size() < most_name_copies;
+    }));
+    return names;
+}
 
 std::expected<WriteCounts, Error> write_drive(const fs::path& root, const DriveContents& seen, const DrivePlan& wanted,
                                               const std::function<void(const WriteProgress&)>& report,

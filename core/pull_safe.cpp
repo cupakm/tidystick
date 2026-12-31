@@ -21,7 +21,8 @@ constexpr mode_t new_folder_mode = 0755;
 // A process may have some thousand files open.
 constexpr std::size_t most_held = 256;
 
-void sync_folder(const fs::path& path) {
+// The folder alone: which entries it holds.
+void fsync_folder(const fs::path& path) {
     const OpenFile file(path, O_RDONLY | O_DIRECTORY); // NOLINT(hicpp-signed-bitwise): the flags of open
     if (!file.is_open() || fsync(file.get()) != 0) {
         throw last_error("write back");
@@ -30,13 +31,20 @@ void sync_folder(const fs::path& path) {
 
 } // namespace
 
+void flush_drive(const fs::path& folder) {
+    const OpenFile file(folder, O_RDONLY | O_DIRECTORY); // NOLINT(hicpp-signed-bitwise): the flags of open
+    if (!file.is_open() || syncfs(file.get()) != 0) {
+        throw fs::filesystem_error("sync", folder, std::error_code(errno, std::generic_category()));
+    }
+}
+
 bool make_folder(const fs::path& path) {
     // On FAT the folder's empty cluster has to go before its name. A sync of the parent writes both in the order they
     // changed, and so only when nothing of the parent waits from before. Left to the system the name can go alone: a pull
     // then leaves a folder full of what was on the cluster, which turns the drive read-only when it is read.
     const bool fat = is_fat(path.parent_path());
     if (fat) {
-        sync_folder(path.parent_path());
+        fsync_folder(path.parent_path());
     }
     if (mkdir(path.c_str(), new_folder_mode) != 0) {
         if (errno == EEXIST) {
@@ -45,9 +53,9 @@ bool make_folder(const fs::path& path) {
         throw last_error("create folder");
     }
     // Of a folder just made this writes the list of the clusters, on FAT without its name, which is its parent's to write.
-    sync_folder(path);
+    fsync_folder(path);
     if (fat) {
-        sync_folder(path.parent_path());
+        fsync_folder(path.parent_path());
     }
     return true;
 }
@@ -79,7 +87,7 @@ void Removals::remove(const fs::path& path, bool folder) {
 
 void Removals::write_back() {
     for (const fs::path& folder : m_folders) {
-        sync_folder(folder);
+        fsync_folder(folder);
     }
     m_folders.clear();
     m_held.clear();

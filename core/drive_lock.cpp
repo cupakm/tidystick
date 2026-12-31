@@ -14,13 +14,8 @@
 #include <unistd.h>
 
 namespace tidystick {
-namespace {
 
 namespace fs = std::filesystem;
-
-constexpr long exfat_magic = 0x2011bab0;
-
-} // namespace
 
 fs::path checked_folder(const fs::path& folder) {
     std::error_code error;
@@ -29,7 +24,7 @@ fs::path checked_folder(const fs::path& folder) {
     if (error || statfs(real.c_str(), &system) != 0) {
         throw Refusal({ErrorKind::unreadable});
     }
-    if (!is_fat(real) && system.f_type != exfat_magic) {
+    if (!is_fat(real) && !is_exfat(real)) {
         throw Refusal({ErrorKind::unsupported});
     }
     if (const auto boot_file = find_boot_file(drive_root(real))) {

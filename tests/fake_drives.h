@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include "drive_source.h"
+#include "drive.h"
 
 #include <QHash>
 #include <QSignalBlocker>
@@ -13,6 +13,11 @@
 #include <functional>
 #include <optional>
 #include <stdexcept>
+
+inline tidystick::FreeSpace free_of(qint64 bytes) {
+    constexpr qint64 cluster_bytes = 4096;
+    return {.bytes = bytes, .cluster_bytes = cluster_bytes};
+}
 
 // Drives that are folders; nothing is mounted or ejected.
 class FakeDrives : public tidystick::DriveSource {
@@ -121,7 +126,7 @@ public:
             drive.partitions = 1;
             drive.other_parts = 0;
             drive.others.clear();
-            drive.free_space = drive.size;
+            drive.free_space = free_of(drive.size);
             drive.state = tidystick::DriveState::usable;
             drive.reason = tidystick::DriveReason::none;
             drive.marked_active = false;
@@ -187,10 +192,9 @@ public:
         drive.model = QStringLiteral("STORE N GO");
         constexpr qint64 gigabyte = 1'000'000'000;
         constexpr qint64 stick_size = 32 * gigabyte;
-        constexpr qint64 free_space = 12 * gigabyte;
         drive.size = stick_size;
         drive.part_size = drive.size;
-        drive.free_space = free_space;
+        drive.free_space = free_of(12 * gigabyte);
         drive.file_system = QStringLiteral("vfat");
         drive.state = state;
         drive.reason = reason;
